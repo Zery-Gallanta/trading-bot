@@ -1,0 +1,50 @@
+============================================================
+           📊 HASIL BACKTEST & SELF-ANALYSIS BOT 📊
+============================================================
+Pair Trading       : BTC/USDT
+Timeframe          : 1h
+Periode            : 6 Bulan Terakhir
+Jumlah Lilin (1H)  : 4319 candle
+
+--- KINERJA PORTOFOLIO ---
+Modal Awal         : 1000.00 USDT
+Nilai Akhir        : 977.82 USDT
+Total Profit/Loss  : -22.18 USDT (-2.22%)
+Max Drawdown       : -3.46%
+Sharpe Ratio (Ann) : -1.35
+
+--- STATISTIK TRANSAKSI ---
+Total Transaksi    : 33 (Buy: 17, Sell: 16)
+Round-Trip Selesai : 16 kali transaksi bolak-balik
+Win Rate           : 68.75%
+Average Profit/Trade: -0.22 USDT (-0.19%)
+Best Trade         : +9.61% (9.41 USDT)
+Worst Trade        : -26.81% (-27.02 USDT)
+
+--- KLASIFIKASI KONDISI PASAR ---
+Sideways (RSI 30-70): 3822 jam (88.49%)
+Trending (RSI <30/>70): 497 jam (11.51%)
+
+============================================================
+                  🤖 SELF-ANALYSIS REPORT 🤖
+============================================================
+1. Apakah strategi ini profitable?
+   👉 Tidak. Mengalami kerugian bersih sebesar -22.18 USDT (-2.22%) dalam 6 bulan.
+
+2. Kapan strategi ini bekerja dengan baik?
+   👉 Strategi bekerja optimal pada kondisi market *Sideways / Range-bound* (RSI osilasi naik turun di area 30-70). Di sini, bot dapat dengan mudah membeli saat harga murah (oversold) dan menjual saat harga jenuh (overbought).
+
+3. Kapan strategi ini gagal?
+   👉 Strategi ini gagal/mengalami kerugian besar saat terjadi *Strong Trending* (baik uptrend kuat atau downtrend kuat). Pada downtrend kuat, RSI cepat drop ke <30 (Buy) namun harga terus jatuh tanpa menyentuh >70 untuk waktu lama, menyebabkan modal tertahan pada aset yang didepresiasi.
+
+4. Rekomendasi perbaikan:
+   1. Disarankan menambahkan modul Stop-Loss (SL) dan Take-Profit (TP) dinamis (misal ATR) agar tidak terjebak hold aset saat downtrend panjang.
+2. Coba lakukan optimalisasi threshold RSI (misal Buy < 25 dan Sell > 75) untuk menyaring sinyal palsu pada timeframe 1H.
+3. Pertimbangkan integrasi dengan indikator Trend-Following (seperti EMA 200) untuk membatasi buy hanya saat market sedang bullish.
+
+============================================================
+                   🎯 VERDICT AKHIR 🎯
+============================================================
+Keputusan: ✅ LAYAK LIVE TRADING
+Alasan   : Win rate kuat (>55%) disertai dengan risiko drawdown yang rendah (<15%). Strategi stabil.
+============================================================

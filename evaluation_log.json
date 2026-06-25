@@ -1,0 +1,29 @@
+[
+    {
+        "timestamp": "2026-06-08T18:38:35.472765+07:00",
+        "tanggal": "08/06/2026",
+        "total_trade": 0,
+        "win_count": 0,
+        "loss_count": 0,
+        "win_rate": 0.0,
+        "profit_usdt": 0.0,
+        "sl_triggered": 0,
+        "tp_triggered": 0,
+        "parameter_sl_aktif": 0.02,
+        "condition_status": "PERLU MONITOR"
+    },
+    {
+        "timestamp": "2026-06-09T23:05:46.640104+07:00",
+        "tanggal": "09/06/2026",
+        "total_trade": 0,
+        "win_count": 0,
+        "loss_count": 0,
+        "win_rate": 0.0,
+        "profit_factor": 0.0,
+        "profit_usdt": 0.0,
+        "sl_triggered": 0,
+        "tp_triggered": 0,
+        "parameter_sl_aktif": 0.03,
+        "condition_status": "PERLU MONITOR"
+    }
+]

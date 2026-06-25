@@ -1,0 +1,8 @@
+.env
+venv/
+logs/
+log.txt
+__pycache__/
+*.pyc
+.idea/
+.vscode/

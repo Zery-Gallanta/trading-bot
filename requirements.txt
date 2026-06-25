@@ -1,0 +1,8 @@
+MetaTrader5>=5.0.4500
+ollama>=0.1.7
+pandas>=2.0.0
+pandas-ta>=0.3.14b0
+python-telegram-bot>=20.0
+pyyaml>=6.0
+python-dotenv>=1.0.0
+requests>=2.31.0

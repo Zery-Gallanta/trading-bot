@@ -1,0 +1,32 @@
+# Config file for Autonomous Trading Bot
+
+# MetaTrader 5 Credentials & Settings
+mt5:
+  login: 12345678              # Your HFM MT5 Account Number
+  password: "YourPassword"     # Your HFM MT5 Account Password
+  server: "HFMarkets-Demo"     # Your MT5 Broker Server Name
+  path: "C:/Program Files/MetaTrader 5/terminal64.exe" # Optional: Path to MT5 terminal executable
+
+# Telegram Bot configurations
+telegram:
+  token: "1234567890:ABCdefGhIJKlmNoPQRsTUVwxyZ" # Your Telegram Bot token from BotFather
+  chat_id: 987654321                               # Your personal Telegram chat ID or group/channel ID
+
+# AI Ollama configuration
+ai:
+  host: "http://localhost:11434" # Ollama server host URL
+  model: "qwen3.5:9b"            # Model name to query
+  confidence_threshold: 80       # Minimum confidence to execute a signal (0-100)
+
+# Trading Strategy & Risk Management Settings
+trading:
+  symbol: "ETHUSD"               # Trading instrument symbol
+  timeframe_main: "M15"          # Main execution timeframe (M1, M5, M15, M30, H1, H4, etc.)
+  timeframe_trend: "H1"          # Higher timeframe for trend filter
+  risk_per_trade_pct: 5.0        # Risk percentage of balance per trade (compounding)
+  max_daily_loss_pct: 15.0       # Max daily loss percentage to trigger circuit breaker
+  max_drawdown_pct: 25.0        # Max drawdown percentage to close all and pause
+  max_sl_atr_multiplier: 1.5     # Maximum Stop Loss distance (x ATR)
+  min_rr_ratio: 2.0              # Minimum Risk to Reward ratio
+  trailing_stop_atr: 1.0         # Move to Breakeven & Start Trailing Stop after profit reaches 1x ATR
+  loop_interval_sec: 60          # Loop sleep interval in seconds

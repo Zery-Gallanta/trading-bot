@@ -1,0 +1,16 @@
+# ── Core MT5 interface (Windows only) ─────────────────────────
+MetaTrader5>=5.0.4500
+
+# ── Data processing & technical indicators ────────────────────
+pandas>=2.0.0
+pandas-ta>=0.3.14b0
+numpy>=1.26.0
+
+# ── Telegram bot ─────────────────────────────────────────────
+python-telegram-bot[job-queue]>=20.8
+
+# ── Config ───────────────────────────────────────────────────
+pyyaml>=6.0.1
+
+# ── Utilities ─────────────────────────────────────────────────
+python-dotenv>=1.0.0

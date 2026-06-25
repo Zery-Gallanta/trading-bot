@@ -1,0 +1,67 @@
+# ============================================================
+#   XAU Survival SMC Sniper — MetaTrader 5 Configuration
+#   Tailored for XAUUSD Micro Account ($10 Survival Mode)
+# ============================================================
+
+# ── MetaTrader 5 Connection ─────────────────────────────────
+mt5:
+  login: 235048814                                              # MT5 Demo Account Number
+  password: "Betot_051"                                        # MT5 Account Password
+  server: "HFMarketsGlobal-Demo4"                              # Broker Server Name
+  path: ""                                                     # Path to MT5 terminal (leave empty for auto-detect)
+  timeout_ms: 10000                                            # Connection timeout in milliseconds
+
+# ── Telegram Notifications ─────────────────────────────────────
+telegram:
+  token: "8872810723:AAFW1VcbMBwCXUAvQv-dJzMoqaKDzDB-HIA"    # Bot token from @BotFather
+  chat_id: 7622913854                                          # Your personal chat ID
+  enabled: true                                               # Set to false to disable all Telegram messages
+
+# ── Trading Instrument & SMC Timeframes ─────────────────────────
+trading:
+  symbol: "XAUUSD"                                             # Trading instrument (e.g. XAUUSD, XAUUSDm, or GOLD)
+  timeframe_main: "M15"                                        # Entry execution timeframe (M15 Sniper Entry)
+  timeframe_intermediate: "H1"                                 # Key levels & zones timeframe (OB, FVG, BOS/CHoCH)
+  timeframe_macro: "H4"                                        # Trend direction timeframe (Macro swing structure)
+  confluence_threshold: 5                                      # Minimum confluences (out of 6) required to enter
+  trade_bias: "OFF"                                            # RUNTIME BIAS: "BUY", "SELL", or "OFF" (updated via Telegram)
+
+# ── SMC Technical Parameters ────────────────────────────────────
+indicators:
+  swing_left_h4: 5                                             # H4 swing high/low left-lookback
+  swing_right_h4: 5                                            # H4 swing high/low right-lookback
+  swing_left_h1: 4                                             # H1 swing high/low left-lookback
+  swing_right_h1: 4                                            # H1 swing high/low right-lookback
+  swing_left_m15: 3                                            # M15 swing high/low left-lookback
+  swing_right_m15: 3                                           # M15 swing high/low right-lookback
+  eq_threshold_pct: 0.03                                       # Threshold (%) to identify Equal Highs/Lows on Gold
+  atr_period: 14                                               # ATR period for trailing stop calculation
+
+# ── Extreme Survival Risk Management ────────────────────────────
+risk:
+  fixed_risk_amount: 0.50                                      # Risk exactly $0.50 per trade (5% of $10)
+  max_daily_loss_usd: 1.50                                     # Max daily loss limit ($1.50 / 15%)
+  max_sl_distance_usd: 5.00                                    # Max SL distance in price points (5.00 USD on Gold)
+  max_risk_pct_cap: 15.0                                       # Safety limit: skip trade if risk exceeds 15% of account balance
+  min_lot_size: 0.01                                           # Broker minimum lot constraint (HFM standard = 0.01)
+  max_lot_size: 0.10                                           # Bot maximum lot constraint for safety
+  sl_buffer_spread_multiplier: 1.5                             # SL = structure price +/- (1.5 * spread) to prevent invalid stops
+  drawdown_limit_enabled: false                                # Disabled drawdown check (circuit breaker only)
+  cooldown_after_loss_min: 0                                   # Cooldown in minutes after a loss
+
+# ── Macroeconomic News Filter ──────────────────────────────────
+news:
+  enabled: true                                                # Set to false to disable USD high-impact news filter
+  avoid_before_min: 30                                         # Avoid opening trades N minutes before high-impact news
+  avoid_after_min: 30                                          # Avoid opening trades N minutes after high-impact news
+  high_impact_only: true                                       # Filter only high-impact news (NFP, CPI, FOMC, etc.)
+  local_calendar_path: "news_calendar.json"                    # Local fallback schedule path
+
+# ── Bot Operational Settings ─────────────────────────────────
+bot:
+  loop_interval_sec: 30                                        # Bot checks market every 30 seconds
+  candles_h4: 200                                              # Number of H4 candles to fetch
+  candles_h1: 200                                              # Number of H1 candles to fetch
+  candles_m15: 200                                             # Number of M15 candles to fetch
+  log_file: "logs/bot.log"
+  log_level: "INFO"                                            # DEBUG | INFO | WARNING | ERROR

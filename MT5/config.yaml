@@ -1,0 +1,49 @@
+# ============================================================
+#   Smart Gambler - HFM MT5 Autonomous Trading Bot Config
+# ============================================================
+
+# --- MetaTrader 5 Credentials ---
+mt5:
+  login: 235048814                                           # MT5 Demo Account Number
+  password: "Betot_051"                               # MT5 Account Password
+  server: "HFMarketsGlobal-Demo4"                                  # Broker Server Name (check in MT5 client)
+  path: ""      # Path to MT5 terminal (optional, leave empty if auto-detected)
+  timeout_ms: 10000                                         # Connection timeout in milliseconds
+
+# --- Telegram Notifications ---
+telegram:
+  token: "8872810723:AAFW1VcbMBwCXUAvQv-dJzMoqaKDzDB-HIA"           # Bot token from @BotFather
+  chat_id: 7622913854                                        # Your personal chat ID (use @userinfobot to get it)
+  enabled: true                                             # Set to false to disable all Telegram messages
+
+# --- AI / Ollama Settings ---
+ai:
+  host: "http://localhost:11434"                            # Ollama server URL
+  model: "qwen3.5:9b"                                         # Model name (must be pulled in Ollama: ollama pull qwen3:8b)
+  confidence_threshold: 80                                  # Minimum confidence score (0-100) to execute a trade
+  request_timeout: 120                                      # Ollama request timeout in seconds
+
+# --- Trading Strategy Settings ---
+trading:
+  symbol: "#ETHUSD"                                          # Trading instrument
+  timeframe_main: "M15"                                     # Main analysis timeframe (M1, M5, M15, M30, H1, H4, D1)
+  timeframe_trend: "H1"                                     # Trend filter timeframe
+
+# --- Risk Management Parameters ---
+risk:
+  risk_per_trade_pct: 5.0         # % of balance to risk per trade (compounding)
+  max_daily_loss_pct: 15.0        # Circuit breaker: halt trading if daily loss exceeds this %
+  max_drawdown_pct: 25.0          # Emergency stop: close all positions if drawdown exceeds this %
+  max_sl_atr_multiplier: 1.5      # Maximum Stop Loss = ATR * this multiplier
+  min_rr_ratio: 2.0               # Minimum Risk:Reward ratio (TP must be >= SL * this value)
+  breakeven_atr_multiplier: 1.0   # Move SL to breakeven after price moves this * ATR in profit
+  trailing_stop_enabled: true     # Enable trailing stop after breakeven is set
+  max_open_positions: 1           # Maximum number of simultaneous open positions
+
+# --- Bot Operational Settings ---
+bot:
+  loop_interval_sec: 60           # Seconds between each analysis cycle
+  candles_main: 150               # Number of candles to fetch for main timeframe
+  candles_trend: 100              # Number of candles to fetch for trend timeframe
+  log_file: "logs/bot.log"        # Log file path (relative to bot root)
+  log_level: "INFO"               # Logging level: DEBUG, INFO, WARNING, ERROR
