@@ -25,11 +25,21 @@ from core.ai_engine import AIEngine
 from core.risk_manager import RiskManager
 from core.executor import TradeExecutor
 from comms.telegram_bot import TelegramNotifier
+from core.tv_analyzer import TradingViewAnalyzer
 
 
 # ── Global state ─────────────────────────────────────────────────────────────
 _bot_running: bool = True
 _start_time: datetime = datetime.now()
+_latest_market_status: dict = {
+    "tv_bias": "WAIT",
+    "tv_reason": "Bot just started",
+    "tv_bb": None,
+    "tv_latest_signal": None,
+    "ai_decision": None,
+    "last_update": None,
+    "last_price": 0.0
+}
 
 
 def load_config(path: str) -> Dict:
@@ -104,7 +114,10 @@ def build_status(
     daily_summary = risk_manager.get_daily_pnl_summary(
         account_info.get('balance', 0) if account_info else 0
     )
-    return {
+    
+    global _latest_market_status
+    
+    status_dict = {
         "symbol":          symbol,
         "account":         account_info or {},
         "open_positions":  executor.count_open_positions(),
@@ -115,6 +128,19 @@ def build_status(
         "paused":          telegram.is_paused,
         "uptime":          uptime_str(),
     }
+    
+    # Merge global TV and AI status
+    status_dict.update({
+        "tv_bias":          _latest_market_status.get("tv_bias", "WAIT"),
+        "tv_reason":        _latest_market_status.get("tv_reason", "Not evaluated yet"),
+        "tv_bb":            _latest_market_status.get("tv_bb"),
+        "tv_latest_signal": _latest_market_status.get("tv_latest_signal"),
+        "tv_price":         _latest_market_status.get("last_price", 0.0),
+        "tv_last_update":   _latest_market_status.get("last_update") or "Never",
+        "ai_decision":      _latest_market_status.get("ai_decision"),
+    })
+    
+    return status_dict
 
 
 def main():
@@ -159,6 +185,7 @@ def main():
     risk_manager = RiskManager(config, dry_run=dry_run)
     executor     = TradeExecutor(config, dry_run=dry_run)
     telegram     = TelegramNotifier(config, dry_run=dry_run)
+    tv_analyzer  = TradingViewAnalyzer(config)
 
     # Register callbacks for Telegram commands
     def get_status_fn():
@@ -276,12 +303,44 @@ def main():
                 logger.info(f"Max open positions reached. Skipping new entry.")
 
             else:
+                # --- TradingView Analysis Confluence ---
+                tv_result = tv_analyzer.get_market_bias()
+                tv_bias = tv_result.get("bias", "WAIT")
+                tv_reason = tv_result.get("reason", "")
+                logger.info(f"[TradingView] Current Bias: {tv_bias} | Reason: {tv_reason}")
+
+                global _latest_market_status
+                _latest_market_status.update({
+                    "tv_bias":          tv_bias,
+                    "tv_reason":        tv_reason,
+                    "tv_bb":            tv_result.get("bb"),
+                    "tv_latest_signal": tv_result.get("latest_signal"),
+                    "last_price":       tv_analyzer.get_last_price(),
+                    "last_update":      datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                })
+
                 # --- AI Decision ---
                 decision = ai_engine.get_decision(
                     market_data=market_summary,
                     account_balance=current_balance,
                     dry_run=dry_run,
                 )
+                _latest_market_status["ai_decision"] = decision
+
+                if decision and decision['action'] in ("BUY", "SELL"):
+                    action = decision['action']
+                    if action != tv_bias:
+                        logger.warning(
+                            f"[TV Block] AI suggested {action}, but TradingView "
+                            f"Bias is {tv_bias}. Trade blocked. Reason: {tv_reason}"
+                        )
+                        decision['action'] = "WAIT"
+                        decision['reason'] = f"Blocked by TradingView confluence (Bias={tv_bias}): {tv_reason}"
+                    else:
+                        logger.info(
+                            f"[TV Confluence] AI suggested {action} matches "
+                            f"TradingView Bias {tv_bias}. Proceeding to order execution."
+                        )
 
                 if decision and decision['action'] in ("BUY", "SELL"):
                     action     = decision['action']

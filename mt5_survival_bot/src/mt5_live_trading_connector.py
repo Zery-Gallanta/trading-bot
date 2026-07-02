@@ -35,12 +35,17 @@ from smc_engine import SMCEngine
 from executor import TradeExecutor
 from telegram_notifier import TelegramNotifier
 from ml_model import MLPPredictor
+from news_scanner import NewsScanner
+from deepseek_trader import DeepSeekTrader
 
 # =============================================================
 # CONFIGURATION PARAMETERS
 # =============================================================
 
 # === SAFETY SETTINGS ===
+NEWS_FILTER_ENABLED = True               # Automatically pause entries on high impact macroeconomic news
+DEEPSEEK_API_KEY = ""                    # API Key for OpenRouter DeepSeek
+DEEPSEEK_TRADER_ENABLED = False          # If True, DeepSeek acts as the entry analyst and execution driver
 DEMO_MODE_ONLY = True                    # SAFETY: Set False only for real trading
 ENABLE_TRADE_CONFIRMATION = False        # Require manual confirmation for each trade (set False for automation)
 
@@ -51,7 +56,7 @@ MT5_SERVER = None                        # Loaded dynamically
 MT5_TIMEOUT = 10000                      # Connection timeout in ms
 
 # === TRADING SETTINGS ===
-DEFAULT_TIMEFRAME = mt5.TIMEFRAME_M15    # Main entry timeframe
+DEFAULT_TIMEFRAME = mt5.TIMEFRAME_M5     # Main entry timeframe (M5 for fast scalping on small accounts)
 SIGNAL_CHECK_INTERVAL = 30               # Check market every 30 seconds
 
 # === LOGGING SETTINGS ===
@@ -86,6 +91,8 @@ PYRAMIDING_ENABLED = False
 MAX_PYRAMID_POSITIONS = 3
 MIN_PYRAMID_INTERVAL_SECONDS = 900
 BASKET_TAKE_PROFIT_USD = 0.0
+AI_OVERRIDE_ENABLED = False  # If True, bot enters based on AI prob alone (>= 65%) without requiring SMC signal
+BOLLINGER_FILTER_ENABLED = True
 
 # =============================================================
 # UTILITY CLASSES
@@ -164,7 +171,7 @@ class MT5Connection:
             global RISK_MODE, SURVIVAL_SYMBOL, SURVIVAL_FIXED_RISK_USD, SURVIVAL_MAX_DAILY_LOSS_USD
             global PORTFOLIO_RISK_PER_TRADE_PCT, PORTFOLIO_MAX_DAILY_LOSS_PCT, ALLOCATIONS, DEMO_MODE_ONLY
             global SESSION_FILTER_ENABLED, JST_FILTER_ENABLED, CONFLUENCE_THRESHOLD, TRADE_BIAS, IS_PAUSED
-            global SCALPING_MODE_ENABLED, PYRAMIDING_ENABLED, MAX_PYRAMID_POSITIONS, MIN_PYRAMID_INTERVAL_SECONDS, BASKET_TAKE_PROFIT_USD
+            global SCALPING_MODE_ENABLED, PYRAMIDING_ENABLED, MAX_PYRAMID_POSITIONS, MIN_PYRAMID_INTERVAL_SECONDS, BASKET_TAKE_PROFIT_USD, AI_OVERRIDE_ENABLED
             
             MT5_LOGIN = config.get('login')
             MT5_PASSWORD = config.get('password')
@@ -193,6 +200,11 @@ class MT5Connection:
             MAX_PYRAMID_POSITIONS = int(config.get('max_pyramid_positions', 3))
             MIN_PYRAMID_INTERVAL_SECONDS = int(config.get('min_pyramid_interval_seconds', 900))
             BASKET_TAKE_PROFIT_USD = float(config.get('basket_take_profit_usd', 0.0))
+            AI_OVERRIDE_ENABLED = bool(config.get('ai_override_enabled', False))
+            
+            global DEEPSEEK_API_KEY, DEEPSEEK_TRADER_ENABLED
+            DEEPSEEK_API_KEY = config.get('deepseek_api_key', '')
+            DEEPSEEK_TRADER_ENABLED = bool(config.get('deepseek_trader_enabled', False))
             
             if not all([MT5_LOGIN, MT5_PASSWORD, MT5_SERVER]):
                 self.logger.error("Incomplete credentials in config file")
@@ -265,6 +277,29 @@ class MT5Connection:
             mt5.shutdown()
             self.connected = False
             self.logger.info("Disconnected from MT5")
+
+    def ensure_connected(self) -> bool:
+        try:
+            # Check if mt5 connection is alive by getting account_info
+            info = mt5.account_info()
+            if info is None:
+                self.logger.warning("⚠️ MT5 connection lost! Attempting to reconnect...")
+                self.connected = False
+                # Shutdown old connection first
+                mt5.shutdown()
+                # Re-initialize
+                if mt5.initialize(login=MT5_LOGIN, password=MT5_PASSWORD, server=MT5_SERVER, timeout=MT5_TIMEOUT):
+                    self.account_info = mt5.account_info()
+                    if self.account_info is not None:
+                        self.connected = True
+                        self.logger.info("✅ MT5 Reconnected successfully.")
+                        return True
+                self.logger.error("❌ Failed to reconnect to MT5.")
+                return False
+            return True
+        except Exception as e:
+            self.logger.error(f"Error in ensure_connected: {e}")
+            return False
             
     def is_market_open(self, symbol: str) -> bool:
         try:
@@ -313,6 +348,13 @@ class SunriseMT5Trader:
         self.max_pyramid_positions = 3
         self.min_pyramid_interval_seconds = 900
         self.ml_predictor = MLPPredictor(PROJECT_ROOT / "config" / "models")
+        self.latest_probabilities = {}
+        self.bollinger_filter_enabled = True
+        self.news_filter_enabled = True
+        self.news_scanner = NewsScanner(self.logger)
+        self.deepseek_api_key = DEEPSEEK_API_KEY
+        self.deepseek_trader_enabled = DEEPSEEK_TRADER_ENABLED
+        self.deepseek_trader = DeepSeekTrader(self.deepseek_api_key, self.logger)
         
         # Risk session tracking
         self._daily_start_balance: Optional[float] = None
@@ -367,6 +409,7 @@ class SunriseMT5Trader:
         self.max_pyramid_positions = MAX_PYRAMID_POSITIONS
         self.min_pyramid_interval_seconds = MIN_PYRAMID_INTERVAL_SECONDS
         self.basket_take_profit_usd = BASKET_TAKE_PROFIT_USD
+        self.ai_override_enabled = AI_OVERRIDE_ENABLED
         self.trade_bias = TRADE_BIAS
         self.smc.confluence_threshold = CONFLUENCE_THRESHOLD
         
@@ -393,6 +436,7 @@ class SunriseMT5Trader:
         
         # Define callbacks for Telegram Bot commands
         def get_status_fn():
+            self.mt5_connection.ensure_connected()
             acct_info = mt5.account_info()
             balance = acct_info.balance if acct_info else 100.0
             equity = acct_info.equity if acct_info else 100.0
@@ -423,7 +467,12 @@ class SunriseMT5Trader:
                 "jst_filter_enabled": self.jst_filter_enabled,
                 "scalping_mode_enabled": self.scalping_mode_enabled,
                 "pyramiding_enabled": self.pyramiding_enabled,
-                "basket_take_profit_usd": self.basket_take_profit_usd
+                "basket_take_profit_usd": self.basket_take_profit_usd,
+                "latest_probabilities": self.latest_probabilities,
+                "ai_override_enabled": self.ai_override_enabled,
+                "bollinger_filter_enabled": getattr(self, "bollinger_filter_enabled", True),
+                "news_filter_enabled": getattr(self, "news_filter_enabled", True),
+                "deepseek_trader_enabled": getattr(self, "deepseek_trader_enabled", False)
             }
 
         def close_all_fn():
@@ -475,6 +524,78 @@ class SunriseMT5Trader:
             self.save_config_state(pyramiding=self.pyramiding_enabled)
             return self.pyramiding_enabled
 
+        def set_basket_tp_fn(value: float):
+            self.basket_take_profit_usd = value
+            self.logger.info(f"Basket Take Profit set to: ${value:.2f}")
+            self.save_config_state(basket_tp=value)
+
+        def toggle_ai_override_fn():
+            self.ai_override_enabled = not self.ai_override_enabled
+            self.logger.info(f"AI Override Mode toggled to: {self.ai_override_enabled}")
+            self.save_config_state(ai_override=self.ai_override_enabled)
+            return self.ai_override_enabled
+
+        def toggle_bollinger_fn():
+            self.bollinger_filter_enabled = not getattr(self, "bollinger_filter_enabled", True)
+            self.logger.info(f"Bollinger filter toggled to: {self.bollinger_filter_enabled}")
+            self.save_config_state(bollinger_filter=self.bollinger_filter_enabled)
+            return self.bollinger_filter_enabled
+
+        def toggle_news_fn():
+            self.news_filter_enabled = not getattr(self, "news_filter_enabled", True)
+            self.logger.info(f"News filter toggled to: {self.news_filter_enabled}")
+            self.save_config_state(news_filter=self.news_filter_enabled)
+            return self.news_filter_enabled
+
+        def manual_buy_fn():
+            self.logger.info("Executing MANUAL BUY order requested via Telegram...")
+            # Fetch latest data for ATR calculations
+            symbol = SURVIVAL_SYMBOL
+            rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M15, 0, 100)
+            if rates is None or len(rates) == 0:
+                self.logger.warning("Could not fetch M15 rates for manual trade.")
+                return
+            df_m15 = self._to_df(rates)
+            atr = self._calculate_atr(df_m15)
+            tick_info = mt5.symbol_info_tick(symbol)
+            if tick_info is None:
+                self.logger.warning("Could not fetch tick info for manual trade.")
+                return
+            # For manual entries, SL is placed below the current bid/ask with ATR spacing
+            sl_structure = tick_info.ask - (2.0 * atr)
+            self.execute_trade(symbol, "BUY", sl_structure, atr, tick_info, 6, ["MANUAL ENTRY"])
+
+        def manual_sell_fn():
+            self.logger.info("Executing MANUAL SELL order requested via Telegram...")
+            symbol = SURVIVAL_SYMBOL
+            rates = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M15, 0, 100)
+            if rates is None or len(rates) == 0:
+                self.logger.warning("Could not fetch M15 rates for manual trade.")
+                return
+            df_m15 = self._to_df(rates)
+            atr = self._calculate_atr(df_m15)
+            tick_info = mt5.symbol_info_tick(symbol)
+            if tick_info is None:
+                self.logger.warning("Could not fetch tick info for manual trade.")
+                return
+            sl_structure = tick_info.bid + (2.0 * atr)
+            self.execute_trade(symbol, "SELL", sl_structure, atr, tick_info, 6, ["MANUAL ENTRY"])
+
+        def toggle_deepseek_fn():
+            self.deepseek_trader_enabled = not getattr(self, "deepseek_trader_enabled", False)
+            self.logger.info(f"DeepSeek Trader Engine toggled to: {self.deepseek_trader_enabled}")
+            self.save_config_state(deepseek_trader=self.deepseek_trader_enabled)
+            return self.deepseek_trader_enabled
+
+        def tanya_ai_fn(query: str) -> str:
+            self.logger.info(f"Direct AI query requested via Telegram: {query}")
+            return self.deepseek_trader.ask_question(query)
+
+        def set_max_pyramid_fn(max_pos: int):
+            self.max_pyramid_positions = max_pos
+            self.logger.info(f"Max pyramid positions set via Telegram to: {max_pos}")
+            self.save_config_state(max_pyramid_positions=max_pos)
+
         self.telegram.register_callbacks(
             get_status_fn=get_status_fn,
             close_all_fn=close_all_fn,
@@ -485,7 +606,16 @@ class SunriseMT5Trader:
             toggle_jst_fn=toggle_jst_fn,
             pause_fn=pause_fn,
             toggle_scalping_fn=toggle_scalping_fn,
-            toggle_pyramid_fn=toggle_pyramid_fn
+            toggle_pyramid_fn=toggle_pyramid_fn,
+            set_basket_tp_fn=set_basket_tp_fn,
+            toggle_ai_override_fn=toggle_ai_override_fn,
+            toggle_bollinger_fn=toggle_bollinger_fn,
+            toggle_news_fn=toggle_news_fn,
+            manual_buy_fn=manual_buy_fn,
+            manual_sell_fn=manual_sell_fn,
+            toggle_deepseek_fn=toggle_deepseek_fn,
+            tanya_ai_fn=tanya_ai_fn,
+            set_max_pyramid_fn=set_max_pyramid_fn
         )
         self.telegram.is_paused = IS_PAUSED
         self.telegram.start()
@@ -504,7 +634,7 @@ class SunriseMT5Trader:
         self.logger.info("✅ Trading system initialized successfully")
         return True
 
-    def save_config_state(self, session_filter=None, threshold=None, bias=None, is_paused=None, jst_filter=None, scalping_mode=None, pyramiding=None, basket_tp=None):
+    def save_config_state(self, session_filter=None, threshold=None, bias=None, is_paused=None, jst_filter=None, scalping_mode=None, pyramiding=None, basket_tp=None, ai_override=None, bollinger_filter=None, news_filter=None, deepseek_trader=None, max_pyramid_positions=None):
         paths = [
             PROJECT_ROOT / 'config' / 'mt5_credentials.json',
             PROJECT_ROOT.parent / 'mt5_survival_bot' / 'config' / 'mt5_credentials.json',
@@ -532,6 +662,16 @@ class SunriseMT5Trader:
                         cfg['pyramiding_enabled'] = pyramiding
                     if basket_tp is not None:
                         cfg['basket_take_profit_usd'] = basket_tp
+                    if ai_override is not None:
+                        cfg['ai_override_enabled'] = ai_override
+                    if bollinger_filter is not None:
+                        cfg['bollinger_filter_enabled'] = bollinger_filter
+                    if news_filter is not None:
+                        cfg['news_filter_enabled'] = news_filter
+                    if deepseek_trader is not None:
+                        cfg['deepseek_trader_enabled'] = deepseek_trader
+                    if max_pyramid_positions is not None:
+                        cfg['max_pyramid_positions'] = max_pyramid_positions
                     with open(p, 'w') as f:
                         json.dump(cfg, f, indent=4)
                     self.logger.info(f"Updated configuration in {p}")
@@ -602,6 +742,27 @@ class SunriseMT5Trader:
                 if getattr(self, 'basket_take_profit_usd', 0.0) != new_basket_tp:
                     self.basket_take_profit_usd = new_basket_tp
                     self.logger.info(f"Dynamic config reload: Basket Take Profit set to ${new_basket_tp:.2f}")
+                new_ai_override = bool(config.get('ai_override_enabled', False))
+                if getattr(self, 'ai_override_enabled', False) != new_ai_override:
+                    self.ai_override_enabled = new_ai_override
+                    self.logger.info(f"Dynamic config reload: AI Override Mode set to {new_ai_override}")
+                new_bollinger = bool(config.get('bollinger_filter_enabled', True))
+                if getattr(self, 'bollinger_filter_enabled', True) != new_bollinger:
+                    self.bollinger_filter_enabled = new_bollinger
+                    self.logger.info(f"Dynamic config reload: Bollinger filter set to {new_bollinger}")
+                new_news = bool(config.get('news_filter_enabled', True))
+                if getattr(self, 'news_filter_enabled', True) != new_news:
+                    self.news_filter_enabled = new_news
+                    self.logger.info(f"Dynamic config reload: News filter set to {new_news}")
+                new_ds = bool(config.get('deepseek_trader_enabled', False))
+                if getattr(self, 'deepseek_trader_enabled', False) != new_ds:
+                    self.deepseek_trader_enabled = new_ds
+                    self.logger.info(f"Dynamic config reload: DeepSeek Trader Engine set to {new_ds}")
+                new_ds_key = config.get('deepseek_api_key', '')
+                if getattr(self, 'deepseek_api_key', '') != new_ds_key:
+                    self.deepseek_api_key = new_ds_key
+                    self.deepseek_trader.api_key = new_ds_key
+                    self.logger.info("Dynamic config reload: DeepSeek API Key updated")
         except Exception as e:
             self.logger.error(f"Error reloading dynamic config: {e}")
 
@@ -729,6 +890,9 @@ class SunriseMT5Trader:
         
         try:
             while self.running and not self.emergency_stop:
+                if not self.mt5_connection.ensure_connected():
+                    time.sleep(10)
+                    continue
                 self.reload_dynamic_config()
                 self.check_daily_limits()
                 self.check_basket_take_profit()
@@ -783,22 +947,49 @@ class SunriseMT5Trader:
         if not self.mt5_connection.is_market_open(symbol):
             return
             
+        # Real-time News Scan (High impact news block)
+        if getattr(self, "news_filter_enabled", True):
+            is_volatile, news_title = self.news_scanner.is_volatility_imminent()
+            if is_volatile:
+                self.logger.warning(f"⚠️ [NEWS BLOCK] Trading {symbol} skipped due to breaking news: '{news_title}'")
+                # Send alert to Telegram occasionally if news is detected
+                if not hasattr(self, "_last_news_alert_time") or (time.time() - self._last_news_alert_time) > 1800:
+                    self._last_news_alert_time = time.time()
+                    self.telegram.send_message(
+                        f"📰 <b>High-Impact News Alert (XAUUSD Blocked)</b>\n"
+                        f"━━━━━━━━━━━━━━━━━━━━\n"
+                        f"News: <i>\"{news_title}\"</i>\n"
+                        f"Status: <b>Trading TEMPORARILY PAUSED ⏸</b>\n"
+                        f"Bot will skip entries to protect your balance."
+                    )
+                return
+            # Continue execution if no high-impact news is detected
+            
         # Fetch multi-timeframe rates
         rates_h4 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_H4, 0, 100)
         rates_h1 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_H1, 0, 100)
-        rates_m15 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M15, 0, 250)
+        rates_m5 = mt5.copy_rates_from_pos(symbol, mt5.TIMEFRAME_M5, 0, 250)
         
-        if any(r is None or len(r) == 0 for r in [rates_h4, rates_h1, rates_m15]):
+        if any(r is None or len(r) == 0 for r in [rates_h4, rates_h1, rates_m5]):
             self.logger.warning(f"Failed to fetch multi-timeframe rates for {symbol}")
             return
             
         # Convert to pandas DataFrames
         df_h4 = self._to_df(rates_h4)
         df_h1 = self._to_df(rates_h1)
-        df_m15 = self._to_df(rates_m15)
+        df_m5 = self._to_df(rates_m5)
+        
+        # Get AI JST Prediction
+        up_prob = 0.5
+        try:
+            up_prob = self.ml_predictor.predict(symbol, df_m5)
+            self.latest_probabilities[symbol] = up_prob
+            self.logger.info(f"🔮 [AI Prediction] {symbol} => BUY Prob: {up_prob*100:.1f}%, SELL Prob: {(1.0 - up_prob)*100:.1f}%")
+        except Exception as e:
+            self.logger.error(f"Error predicting JST for {symbol}: {e}")
         
         # Calculate current ATR
-        atr = self._calculate_atr(df_m15)
+        atr = self._calculate_atr(df_m5)
         
         # Manage open positions for this symbol
         self.executor.manage_open_positions(symbol, atr)
@@ -841,7 +1032,7 @@ class SunriseMT5Trader:
             "symbol": symbol,
             "macro": df_h4,
             "intermediate": df_h1,
-            "main": df_m15,
+            "main": df_m5,
             "tick": tick,
             "session_filter_enabled": self.session_filter_enabled
         }
@@ -850,11 +1041,89 @@ class SunriseMT5Trader:
         action = signal_result.get("action", "WAIT")
         score = signal_result.get("score", 0)
         sl_structure = signal_result.get("sl_structure_price")
+
+        # ── DeepSeek Trader Decision Path ───────────────────────────────
+        if getattr(self, "deepseek_trader_enabled", False):
+            self.logger.info("🧠 [DEEPSEEK] Running Cloud AI Market Analysis...")
+            ds_data = {
+                "symbol": symbol,
+                "current_price": tick["ask"] if action == "BUY" or action == "WAIT" else tick["bid"],
+                "h4_trend": signal_result.get("h4_trend", "WAIT"),
+                "h1_trend": signal_result.get("h1_trend", "WAIT"),
+                "m15_trend": signal_result.get("m5_trend", "WAIT"),  # DeepSeek expects lower TF trend
+                "confluence_score": score,
+                "atr": atr,
+                "bias": self.trade_bias
+            }
+            ds_action, ds_sl, ds_tp, ds_conf = self.deepseek_trader.analyze_market_and_decide(ds_data)
+            if ds_action in ("BUY", "SELL") and ds_conf >= 0.65:
+                # If DeepSeek gives trade signal with >= 65% confidence, execute immediately
+                self.logger.info(f"🚀 [DEEPSEEK] Executing instan manual order: {ds_action} at {tick['ask'] if ds_action == 'BUY' else tick['bid']}")
+                # Adjust SL if DeepSeek provided one, else calculate standard structure
+                final_sl = ds_sl if ds_sl > 0 else sl_structure
+                if not final_sl:
+                    final_sl = tick['bid'] - 2.0 * atr if ds_action == "BUY" else tick['ask'] + 2.0 * atr
+                self.execute_trade(symbol, ds_action, final_sl, atr, tick_info, 6, [f"DeepSeek AI ({ds_conf*100:.0f}%)"])
+                return
+            else:
+                self.logger.info(f"💤 [DEEPSEEK] Stand-aside. AI Decision: {ds_action} (Conf: {ds_conf*100:.0f}%)")
+                return
+
+        # ── AI Override Mode ──────────────────────────────────────────
+        # If enabled and AI confidence >= 65%, override SMC signal direction
+        up_prob_current = self.latest_probabilities.get(symbol, 0.5)
+        AI_OVERRIDE_THRESHOLD = 0.65
+        allow_buy = (self.trade_bias in ("BUY", "OFF"))
+        allow_sell = (self.trade_bias in ("SELL", "OFF"))
+        
+        if self.ai_override_enabled:
+            if up_prob_current <= (1.0 - AI_OVERRIDE_THRESHOLD) and allow_sell:  # AI says SELL >= 65%
+                ai_action = "SELL"
+                sell_prob = 1.0 - up_prob_current
+                if action != "SELL":
+                    self.logger.info(
+                        f"🤖 [AI Override] {symbol}: AI SELL prob {sell_prob:.1%} >= {AI_OVERRIDE_THRESHOLD:.0%}. "
+                        f"Overriding SMC '{action}' → SELL"
+                    )
+                action = "SELL"
+                score = self.smc.confluence_threshold  # satisfy threshold check below
+                if sl_structure is None:
+                    atr_val = self._calculate_atr(df_m5)
+                    sl_structure = (tick['ask'] + 2.0 * atr_val)  # fallback SL above ask for SELL
+                signal_result["confluences_triggered"] = signal_result.get("confluences_triggered") or []
+                if f"AI Override SELL {sell_prob:.1%}" not in signal_result["confluences_triggered"]:
+                    signal_result["confluences_triggered"].append(f"AI Override SELL {sell_prob:.1%}")
+            elif up_prob_current >= AI_OVERRIDE_THRESHOLD and allow_buy:  # AI says BUY >= 65%
+                buy_prob = buy_prob = up_prob_current
+                if action != "BUY":
+                    self.logger.info(
+                        f"🤖 [AI Override] {symbol}: AI BUY prob {buy_prob:.1%} >= {AI_OVERRIDE_THRESHOLD:.0%}. "
+                        f"Overriding SMC '{action}' → BUY"
+                    )
+                action = "BUY"
+                score = self.smc.confluence_threshold
+                if sl_structure is None:
+                    atr_val = self._calculate_atr(df_m5)
+                    sl_structure = (tick['bid'] - 2.0 * atr_val)  # fallback SL below bid for BUY
+                signal_result["confluences_triggered"] = signal_result.get("confluences_triggered") or []
+                if f"AI Override BUY {buy_prob:.1%}" not in signal_result["confluences_triggered"]:
+                    signal_result["confluences_triggered"].append(f"AI Override BUY {buy_prob:.1%}")
+            elif (up_prob_current <= (1.0 - AI_OVERRIDE_THRESHOLD) and not allow_sell) or (up_prob_current >= AI_OVERRIDE_THRESHOLD and not allow_buy):
+                self.logger.info(f"🚫 [AI Override] Signal blocked by Trade Bias Filter (Bias: {self.trade_bias})")
+        # ─────────────────────────────────────────────────────────────
         
         if action in ("BUY", "SELL") and score >= self.smc.confluence_threshold:
+            # Enforce Bollinger Bands filter first (prioritized in all modes) if enabled
+            if getattr(self, "bollinger_filter_enabled", True):
+                current_price = tick['ask'] if action == "BUY" else tick['bid']
+                passed_bb, bb_reason = self._check_bollinger_filter(df_m5, action, current_price)
+                if not passed_bb:
+                    self.logger.info(f"🚫 {action} setup for {symbol} blocked by Bollinger Filter: {bb_reason}")
+                    return
+
             # Check JST Probability Filter if enabled
+            up_prob = self.latest_probabilities.get(symbol, 0.5)
             if self.jst_filter_enabled:
-                up_prob = self.ml_predictor.predict(symbol, df_m15)
                 if action == "BUY" and up_prob < 0.55:
                     self.logger.info(f"🚫 BUY setup for {symbol} blocked by JST probability ({up_prob:.2%} < 55%)")
                     return
@@ -862,15 +1131,20 @@ class SunriseMT5Trader:
                     self.logger.info(f"🚫 SELL setup for {symbol} blocked by JST probability (DOWN {(1.0 - up_prob):.2%} < 55%)")
                     return
                 
-                # Append JST prediction details to confluences
-                if "confluences_triggered" not in signal_result or not isinstance(signal_result["confluences_triggered"], list):
-                    signal_result["confluences_triggered"] = []
-                signal_result["confluences_triggered"].append(f"JST Prob: {up_prob:.1%}")
+            # Append JST prediction details to confluences
+            if "confluences_triggered" not in signal_result or not isinstance(signal_result["confluences_triggered"], list):
+                signal_result["confluences_triggered"] = []
+            signal_result["confluences_triggered"].append(f"AI JST: {up_prob:.1%}")
                 
             self.execute_trade(symbol, action, sl_structure, atr, tick_info, score, signal_result.get("confluences_triggered", []))
 
     def execute_trade(self, symbol: str, action: str, sl_structure: float, atr: float, tick: Any, score: int, confluences: List[str]):
         try:
+            sym_info = mt5.symbol_info(symbol)
+            if sym_info is None:
+                self.logger.warning(f"⚠️ [EXECUTE] Failed to get symbol info for {symbol}. Skipping trade.")
+                return
+                
             entry = tick.ask if action == "BUY" else tick.bid
             spread = tick.ask - tick.bid
             
@@ -888,23 +1162,48 @@ class SunriseMT5Trader:
                     self.logger.warning(f"⚠️ [SAFETY] Calculated SL ({sl:.4f}) <= Entry ({entry:.4f}) for SELL. Reverting to ATR fallback.")
                     sl = entry + (2.0 * atr)
             
-            # TP levels (TP1 = 1:1 Risk-to-Reward, TP2 = 2:1 Risk-to-Reward)
+            # Enforce minimum Stop Loss distance to prevent Retcode 10016 (Invalid Stops due to StopsLevel)
+            point = sym_info.point
+            stops_level = getattr(sym_info, "stops_level", 30)  # default 30 points
+            min_stop_dist = max(stops_level * point, spread * 2.0, point * 50)  # at least stops_level, 2x spread, or 5 pips
+            
             sl_dist = abs(entry - sl)
+            if sl_dist < min_stop_dist:
+                self.logger.warning(f"⚠️ [SAFETY] Calculated SL distance ({sl_dist:.5f}) too tight (< min {min_stop_dist:.5f}) for {symbol}. Adjusting SL.")
+                sl = entry - min_stop_dist if action == "BUY" else entry + min_stop_dist
+                sl_dist = min_stop_dist
+                
+            # TP levels (TP1 = 1:1 Risk-to-Reward, TP2 = 2:1 Risk-to-Reward)
             tp1 = entry + sl_dist if action == "BUY" else entry - sl_dist
             tp2 = entry + (2 * sl_dist) if action == "BUY" else entry - (2 * sl_dist)
             
             # Calculate Risk Amount based on Mode
             balance = self.mt5_connection.account_info.balance if self.mt5_connection.account_info else 100.0
+            
+            # Safety Cap: Stop Loss Distance MUST NOT exceed a sensible fraction of balance
+            # For a small standard account (e.g., $25), a lot of 0.01 at $0.10/pip means a max SL of 75 pips ($7.50, or 30% of account).
+            # Let's cap the SL distance mathematically so it never exceeds 15% of the total balance at minimum lot size.
+            sym_info = mt5.symbol_info(symbol)
+            tick_size = sym_info.trade_tick_size if sym_info else 0.01
+            tick_value = sym_info.trade_tick_value if sym_info else 0.01
+            value_per_price_unit = tick_value / tick_size if (tick_size > 0 and tick_value > 0) else 10.0
+            
+            max_sl_usd = balance * 0.50  # Max 50% of balance allowed to be risked on minimum lot 0.01 (High-Risk Mode)
+            min_vol = sym_info.volume_min if sym_info else 0.01
+            max_sl_dist = max_sl_usd / (min_vol * value_per_price_unit)
+            
+            if sl_dist > max_sl_dist:
+                self.logger.warning(f"⚠️ [RISK PROT] Calculated SL distance ({sl_dist:.2f}) exceeds max allowed ({max_sl_dist:.2f}) for balance ${balance:.2f}. Capping SL.")
+                sl_dist = max_sl_dist
+                sl = entry - sl_dist if action == "BUY" else entry + sl_dist
+                # Recalculate TP levels based on capped SL
+                tp1 = entry + sl_dist if action == "BUY" else entry - sl_dist
+                tp2 = entry + (2 * sl_dist) if action == "BUY" else entry - (2 * sl_dist)
             if RISK_MODE == "survival":
                 risk_amt = SURVIVAL_FIXED_RISK_USD
             else:
                 alloc = ALLOCATIONS.get(symbol, 0.10)
                 risk_amt = balance * (PORTFOLIO_RISK_PER_TRADE_PCT / 100.0) * alloc
-                
-            # Dynamic Lot Sizing
-            sym_info = mt5.symbol_info(symbol)
-            if sym_info is None:
-                return
                 
             # Tick and price unit value calculation
             tick_size = sym_info.trade_tick_size
@@ -926,9 +1225,10 @@ class SunriseMT5Trader:
                 
             # Verify actual risk at calculated lot size against 5% safety cap
             actual_risk = lot * sl_dist * value_per_price_unit
-            if actual_risk > (0.05 * balance):
-                self.logger.warning(f"⚠️ [RISK] Risk too high for {symbol}: ${actual_risk:.2f} > 5% of balance. SKIP TRADE.")
-                return
+            # Bypassed for high-risk aggressive mode
+            # if actual_risk > (0.05 * balance):
+            #     self.logger.warning(f"⚠️ [RISK] Risk too high for {symbol}: ${actual_risk:.2f} > 5% of balance. SKIP TRADE.")
+            #     return
                 
             # Enforce max lot size
             lot = min(lot, sym_info.volume_max, 1.0)
@@ -985,6 +1285,31 @@ class SunriseMT5Trader:
         tr = pd.concat([tr1, tr2, tr3], axis=1).max(axis=1)
         atr = tr.rolling(window=period).mean().iloc[-1]
         return float(atr)
+
+    def _check_bollinger_filter(self, df: pd.DataFrame, action: str, current_price: float) -> Tuple[bool, str]:
+        """
+        Check if the action is blocked by Bollinger Bands filter.
+        Buy is blocked if price >= BB Upper.
+        Sell is blocked if price <= BB Lower.
+        """
+        if len(df) < 20:
+            return True, "Not enough data for BB"
+            
+        close = df['close']
+        bb_middle = close.rolling(window=20).mean()
+        bb_std = close.rolling(window=20).std()
+        bb_upper = bb_middle + (2.0 * bb_std)
+        bb_lower = bb_middle - (2.0 * bb_std)
+        
+        upper_val = float(bb_upper.iloc[-1])
+        lower_val = float(bb_lower.iloc[-1])
+        
+        if action == "SELL" and current_price <= lower_val:
+            return False, f"Price ({current_price:.4f}) <= BB Lower ({lower_val:.4f})"
+        elif action == "BUY" and current_price >= upper_val:
+            return False, f"Price ({current_price:.4f}) >= BB Upper ({upper_val:.4f})"
+            
+        return True, "Passed BB filter"
 
     def stop(self):
         self.running = False

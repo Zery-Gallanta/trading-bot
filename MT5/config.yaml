@@ -25,7 +25,7 @@ ai:
 
 # --- Trading Strategy Settings ---
 trading:
-  symbol: "#ETHUSD"                                          # Trading instrument
+  symbol: "XAUUSD"                                           # Trading instrument
   timeframe_main: "M15"                                     # Main analysis timeframe (M1, M5, M15, M30, H1, H4, D1)
   timeframe_trend: "H1"                                     # Trend filter timeframe
 

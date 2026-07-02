@@ -415,16 +415,83 @@ class TelegramNotifier:
     def _format_status(self, status: Dict) -> str:
         """Format a status dictionary as a Telegram message."""
         state = "⏸ PAUSED" if self.is_paused else "▶️ RUNNING"
-        acct  = status.get('account', {})
-        return (
-            f"📊 *Bot Status*\n"
-            f"State:   `{state}`\n"
-            f"Symbol:  `{status.get('symbol', 'N/A')}`\n"
-            f"Balance: `${acct.get('balance', 0):.2f}`\n"
-            f"Equity:  `${acct.get('equity', 0):.2f}`\n"
-            f"Open Positions: `{status.get('open_positions', 0)}`\n"
-            f"Daily P&L: `${status.get('daily_pnl', 0):.2f}` "
-            f"({status.get('daily_pnl_pct', 0):+.2f}%)\n"
-            f"Circuit Breaker: `{'ON' if status.get('circuit_breaker') else 'OFF'}`\n"
-            f"Uptime: `{status.get('uptime', 'N/A')}`"
+        acct = status.get('account', {})
+        symbol = status.get('symbol', 'N/A')
+        uptime = status.get('uptime', 'N/A')
+        
+        # P&L Today format
+        pnl = status.get('daily_pnl', 0.0)
+        pnl_pct = status.get('daily_pnl_pct', 0.0)
+        pnl_sign = "+" if pnl_pct >= 0 else ""
+        pnl_emoji = "📈" if pnl_pct >= 0 else "📉"
+        
+        # TradingView Info
+        tv_bias = status.get('tv_bias', 'WAIT')
+        tv_reason = status.get('tv_reason', 'N/A')
+        tv_last_update = status.get('tv_last_update', 'N/A')
+        tv_price = status.get('tv_price', 0.0)
+        
+        tv_emoji = "⚪"
+        if tv_bias == "BUY":
+            tv_emoji = "🟢"
+        elif tv_bias == "SELL":
+            tv_emoji = "🔴"
+            
+        bb = status.get('tv_bb') or {}
+        bb_str = "N/A"
+        if bb.get('Upper') is not None:
+            bb_str = f"U: {bb.get('Upper'):.2f} | B: {bb.get('Basis'):.2f} | L: {bb.get('Lower'):.2f}"
+            
+        latest_sig = status.get('tv_latest_signal') or {}
+        sig_str = "None"
+        if latest_sig.get('text'):
+            sig_str = f"{latest_sig.get('text')} @ {latest_sig.get('price')} (Bar X: {latest_sig.get('x')})"
+            
+        # AI Info
+        ai_decision = status.get('ai_decision') or {}
+        ai_action = ai_decision.get('action', 'WAIT')
+        ai_conf = ai_decision.get('confidence', 0)
+        ai_reason = ai_decision.get('reason', 'N/A')
+        
+        ai_emoji = "⚪"
+        if ai_action == "BUY":
+            ai_emoji = "🟢"
+        elif ai_action == "SELL":
+            ai_emoji = "🔴"
+            
+        # Circuit Breaker / Safeguards
+        cb = "⚠️ TRIGGERED" if status.get('circuit_breaker') else "✅ OK"
+        es = "🚨 ACTIVE" if status.get('emergency_stop') else "✅ OK"
+        
+        # Build beautiful layout
+        msg = (
+            f"📊 *SMART GAMBLER STATUS*\n"
+            f"────────────────────────\n"
+            f"🤖 *Bot State*: `{state}`\n"
+            f"⏱ *Uptime*: `{uptime}`\n"
+            f"🪙 *Symbol*: `{symbol}`\n"
+            f"📅 *Last Update*: `{tv_last_update}`\n\n"
+            
+            f"💰 *Account Info*\n"
+            f"├ Balance: `${acct.get('balance', 0.0):.2f}`\n"
+            f"├ Equity: `${acct.get('equity', 0.0):.2f}`\n"
+            f"└ P&L Today: {pnl_emoji} `${pnl:.2f}` ({pnl_sign}{pnl_pct:.2f}%)\n\n"
+            
+            f"📈 *TradingView Analysis*\n"
+            f"├ Bias: {tv_emoji} `{tv_bias}`\n"
+            f"├ Price: `{tv_price:.2f}`\n"
+            f"├ BB Bands: `{bb_str}`\n"
+            f"├ Signal: `{sig_str}`\n"
+            f"└ Reason: _{tv_reason}_\n\n"
+            
+            f"🧠 *AI Prediction*\n"
+            f"├ Decision: {ai_emoji} `{ai_action}`\n"
+            f"├ Confidence: `{ai_conf}%`\n"
+            f"└ Reason: _{ai_reason}_\n\n"
+            
+            f"🛡 *Safeguards & Risk*\n"
+            f"├ Circuit Breaker: `{cb}`\n"
+            f"├ Emergency Stop: `{es}`\n"
+            f"└ Open Positions: `{status.get('open_positions', 0)}`"
         )
+        return msg

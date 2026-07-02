@@ -492,12 +492,12 @@ class SMCEngine:
         # ── Swing structure ──
         swings_h4  = self.detect_swings(df_h4,  self.swing_left_h4,  self.swing_right_h4)
         swings_h1  = self.detect_swings(df_h1,  self.swing_left_h1,  self.swing_right_h1)
-        swings_m15 = self.detect_swings(df_m15, self.swing_left_m15, self.swing_right_m15)
+        swings_m5  = self.detect_swings(df_m15, self.swing_left_m15, self.swing_right_m15)
 
         # ── Trend direction ──
         h4_trend, _ = self.detect_structure(df_h4, swings_h4)
         h1_trend, h1_break = self.detect_structure(df_h1, swings_h1)
-        m15_trend, m15_break = self.detect_structure(df_m15, swings_m15)
+        m5_trend, m5_break = self.detect_structure(df_m15, swings_m5)
 
         # ── Key Levels: OB & FVG ──
         h1_obs  = self.find_order_blocks(df_h1)
@@ -505,11 +505,11 @@ class SMCEngine:
 
         # ── Liquidity & Stop Hunts ──
         pools_h1  = self.find_liquidity_pools(swings_h1)
-        pools_m15 = self.find_liquidity_pools(swings_m15)
-        m15_sweeps = self.detect_liquidity_sweep(df_m15, swings_m15, pools_m15)
+        pools_m5  = self.find_liquidity_pools(swings_m5)
+        m5_sweeps = self.detect_liquidity_sweep(df_m15, swings_m5, pools_m5)
 
         # ── Candlestick Patterns ──
-        m15_patterns = self.detect_candle_patterns(df_m15)
+        m5_patterns = self.detect_candle_patterns(df_m15)
 
         # ── Session & Timing ──
         now_utc = datetime.utcnow()
@@ -541,17 +541,17 @@ class SMCEngine:
                     c2_buy = True
                     break
 
-        # 3. M15 Reversal (CHoCH in BUY direction)
-        c3_buy = (m15_break is not None and m15_break["type"] == "CHoCH" and m15_break["direction"] == "BULLISH")
-        # Alternative: if structure is already bullish on M15
+        # 3. M5 Reversal (CHoCH in BUY direction)
+        c3_buy = (m5_break is not None and m5_break["type"] == "CHoCH" and m5_break["direction"] == "BULLISH")
+        # Alternative: if structure is already bullish on M5
         if not c3_buy:
-            c3_buy = (m15_trend == "BULLISH")
+            c3_buy = (m5_trend == "BULLISH")
 
         # 4. Liquidity Sweep
-        c4_buy = m15_sweeps["BULLISH_SWEEP"]
+        c4_buy = m5_sweeps["BULLISH_SWEEP"]
 
         # 5. Candle Confirmation
-        c5_buy = m15_patterns["BULLISH_ENGULFING"] or m15_patterns["BULLISH_PINBAR"]
+        c5_buy = m5_patterns["BULLISH_ENGULFING"] or m5_patterns["BULLISH_PINBAR"]
 
         # 6. Session Timing
         c6_buy = is_overlap
@@ -584,17 +584,17 @@ class SMCEngine:
                     c2_sell = True
                     break
 
-        # 3. M15 Reversal (CHoCH in SELL direction)
-        c3_sell = (m15_break is not None and m15_break["type"] == "CHoCH" and m15_break["direction"] == "BEARISH")
-        # Alternative: if structure is already bearish on M15
+        # 3. M5 Reversal (CHoCH in SELL direction)
+        c3_sell = (m5_break is not None and m5_break["type"] == "CHoCH" and m5_break["direction"] == "BEARISH")
+        # Alternative: if structure is already bearish on M5
         if not c3_sell:
-            c3_sell = (m15_trend == "BEARISH")
+            c3_sell = (m5_trend == "BEARISH")
 
         # 4. Liquidity Sweep
-        c4_sell = m15_sweeps["BEARISH_SWEEP"]
+        c4_sell = m5_sweeps["BEARISH_SWEEP"]
 
         # 5. Candle Confirmation
-        c5_sell = m15_patterns["BEARISH_ENGULFING"] or m15_patterns["BEARISH_PINBAR"]
+        c5_sell = m5_patterns["BEARISH_ENGULFING"] or m5_patterns["BEARISH_PINBAR"]
 
         # 6. Session Timing
         c6_sell = is_overlap
@@ -604,10 +604,10 @@ class SMCEngine:
 
         # ── Print diagnostic logs ──
         print(f"\n📊 [SMC ENGINE] Evaluating {symbol} at {now_utc.strftime('%H:%M:%S')} UTC...")
-        print(f"   H4 Trend: {h4_trend} | H1 Trend: {h1_trend} | M15 Trend: {m15_trend}")
+        print(f"   H4 Trend: {h4_trend} | H1 Trend: {h1_trend} | M5 Trend: {m5_trend}")
         print(f"   H1 unmitigated OBs: {len(h1_obs)} | FVGs: {len(h1_fvgs)}")
-        print(f"   M15 Liquidity Sweep: {m15_sweeps}")
-        print(f"   M15 Patterns: {m15_patterns}")
+        print(f"   M5 Liquidity Sweep: {m5_sweeps}")
+        print(f"   M5 Patterns: {m5_patterns}")
         print(f"   Session active: {is_session_active} (Overlap={is_overlap})")
         print(f"   👉 BUY Score: {buy_score}/6 | Checklist: {[int(x) for x in [c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy]]}")
         print(f"   👉 SELL Score: {sell_score}/6 | Checklist: {[int(x) for x in [c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell]]}")
@@ -631,32 +631,32 @@ class SMCEngine:
         if buy_score >= self.confluence_threshold and buy_score >= sell_score and allow_buy:
             action = "BUY"
             score = buy_score
-            confluences_list = ["H4 Trend UP", "H1 Zone Hit", "M15 Trend UP", "Liq Sweep", "M15 Candle", "Session Overlap"]
+            confluences_list = ["H4 Trend UP", "H1 Zone Hit", "M5 Trend UP", "Liq Sweep", "M5 Candle", "Session Overlap"]
             confluences_triggered = [confluences_list[idx] for idx, val in enumerate([c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy]) if val]
             reason = f"BUY setup triggered with {buy_score}/6 confluences: {', '.join(confluences_triggered)}"
             
             # SL placement structure level:
-            # Below M15 Swing Low or below H1 Order Block (whichever is tighter/closer to entry)
-            sl_list = [s for s in swings_m15 if s["type"] == "SL"]
-            m15_sl = sl_list[-1]["price"] if sl_list else df_m15["low"].iloc[-20:].min()
-            h1_ob_low = bullish_ob_zone["low"] if bullish_ob_zone else m15_sl
+            # Below M5 Swing Low or below H1 Order Block (whichever is tighter/closer to entry)
+            sl_list = [s for s in swings_m5 if s["type"] == "SL"]
+            m5_sl = sl_list[-1]["price"] if sl_list else df_m15["low"].iloc[-20:].min()
+            h1_ob_low = bullish_ob_zone["low"] if bullish_ob_zone else m5_sl
             # Closer to entry = higher value (tighter SL)
-            target_sl_structure = max(m15_sl, h1_ob_low)
+            target_sl_structure = max(m5_sl, h1_ob_low)
 
         elif sell_score >= self.confluence_threshold and allow_sell:
             action = "SELL"
             score = sell_score
-            confluences_list = ["H4 Trend DOWN", "H1 Zone Hit", "M15 Trend DOWN", "Liq Sweep", "M15 Candle", "Session Overlap"]
+            confluences_list = ["H4 Trend DOWN", "H1 Zone Hit", "M5 Trend DOWN", "Liq Sweep", "M5 Candle", "Session Overlap"]
             confluences_triggered = [confluences_list[idx] for idx, val in enumerate([c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell]) if val]
             reason = f"SELL setup triggered with {sell_score}/6 confluences: {', '.join(confluences_triggered)}"
             
             # SL placement structure level:
-            # Above M15 Swing High or above H1 Order Block (whichever is tighter/closer to entry)
-            sh_list = [s for s in swings_m15 if s["type"] == "SH"]
-            m15_sh = sh_list[-1]["price"] if sh_list else df_m15["high"].iloc[-20:].max()
-            h1_ob_high = bearish_ob_zone["high"] if bearish_ob_zone else m15_sh
+            # Above M5 Swing High or above H1 Order Block (whichever is tighter/closer to entry)
+            sh_list = [s for s in swings_m5 if s["type"] == "SH"]
+            m5_sh = sh_list[-1]["price"] if sh_list else df_m15["high"].iloc[-20:].max()
+            h1_ob_high = bearish_ob_zone["high"] if bearish_ob_zone else m5_sh
             # Closer to entry = lower value (tighter SL)
-            target_sl_structure = min(m15_sh, h1_ob_high)
+            target_sl_structure = min(m5_sh, h1_ob_high)
 
         # Session block safety check
         if action != "WAIT" and data.get("session_filter_enabled", True) and not is_session_active and score < 5:
@@ -672,5 +672,5 @@ class SMCEngine:
             "sl_structure_price": target_sl_structure,
             "h4_trend": h4_trend,
             "h1_trend": h1_trend,
-            "m15_trend": m15_trend
+            "m5_trend": m5_trend
         }
