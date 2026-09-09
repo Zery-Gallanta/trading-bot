@@ -8,7 +8,8 @@ from sklearn.neural_network import MLPClassifier
 FEATURES_LIST = [
     'rsi', 'stoch_rsi_k', 'stoch_rsi_d', 'adx',
     'atr_ratio', 'bb_width', 'price_to_bb_lower',
-    'ema_9_21_ratio', 'ema_50_200_ratio', 'volume_ratio', 'return_3c'
+    'ema_9_21_ratio', 'ema_50_200_ratio', 'volume_ratio', 'return_3c',
+    'macd_ratio', 'macd_hist_ratio'
 ]
 
 class MLPPredictor:
@@ -106,6 +107,9 @@ class MLPPredictor:
         df['volume_sma20'] = df['volume'].rolling(window=20).mean()
         df['volume_ratio'] = df['volume'] / (df['volume_sma20'] + 1e-8)
         df['return_3c'] = df['close'].pct_change(periods=3)
+        # MACD Trend features (normalized)
+        df['macd_ratio'] = df['macd'] / (df['close'] + 1e-8)
+        df['macd_hist_ratio'] = df['macd_hist'] / (df['close'] + 1e-8)
         return df
 
     def train(self, symbol: str, ohlcv_df: pd.DataFrame) -> bool:
@@ -119,32 +123,46 @@ class MLPPredictor:
             df = self.calculate_indicators(ohlcv_df)
             df = self.calculate_features(df)
 
-            # Target: 1 if close price increases in the next 4 bars, else 0
-            df['target'] = (df['close'].shift(-4) > df['close']).astype(int)
+            # Target: 1 jika harga naik dalam 15 bar ke depan (sekitar 15 menit untuk M1), 0 jika turun/tetap
+            df['target'] = (df['close'].shift(-15) > df['close']).astype(int)
             df_clean = df[FEATURES_LIST + ['target']].dropna()
 
-            if len(df_clean) < 150:
-                self.logger.warning(f"Not enough clean training samples for {symbol} after dropna")
+            if len(df_clean) < 3000:
+                self.logger.warning(f"Not enough clean training samples for {symbol} after dropna (need 3000, got {len(df_clean)})")
                 return False
 
-            X = df_clean[FEATURES_LIST].values
+            X_raw = df_clean[FEATURES_LIST].values
             y = df_clean['target'].values
 
-            # Initialize MLP Classifier
+            # Terapkan scaling secara manual agar JST stabil belajar
+            # (Mean normalization)
+            means = X_raw.mean(axis=0)
+            stds = X_raw.std(axis=0) + 1e-8
+            X = (X_raw - means) / stds
+
+            # Inisialisasi JST Classifier dengan layer yang lebih dalam (pinter)
             mlp = MLPClassifier(
-                hidden_layer_sizes=(64, 32),
+                hidden_layer_sizes=(128, 64, 32),
                 activation='relu',
                 solver='adam',
-                max_iter=500,
+                max_iter=1000,
+                learning_rate_init=0.001,
                 random_state=42,
                 early_stopping=True,
-                validation_fraction=0.1
+                validation_fraction=0.15
             )
             mlp.fit(X, y)
 
-            # Save the trained model
+            # Simpan model bersama dengan metadata scalingnya
+            model_data = {
+                "mlp": mlp,
+                "means": means,
+                "stds": stds
+            }
+
+            # Save the trained model_data dict
             model_path = self.get_model_path(symbol)
-            joblib.dump(mlp, model_path)
+            joblib.dump(model_data, model_path)
             self.logger.info(f"✅ JST model for {symbol} trained successfully and saved to {model_path}")
             return True
         except Exception as e:
@@ -171,8 +189,23 @@ class MLPPredictor:
                 self.logger.warning(f"NaN features found in latest closed candle for {symbol}. Returning 0.5")
                 return 0.5
 
-            mlp = joblib.load(model_path)
-            probs = mlp.predict_proba(features_row.values)[0]
+            # Muat model_data dict
+            model_data = joblib.load(model_path)
+            
+            # Jika file model lama yang tipenya langsung MLPClassifier, bypass scaling
+            if isinstance(model_data, dict):
+                mlp = model_data["mlp"]
+                means = model_data["means"]
+                stds = model_data["stds"]
+                
+                # Lakukan normalisasi fitur yang sama sebelum prediksi
+                X_raw = features_row.values
+                X_scaled = (X_raw - means) / stds
+            else:
+                mlp = model_data
+                X_scaled = features_row.values
+
+            probs = mlp.predict_proba(X_scaled)[0]
             up_prob = float(probs[1])
             self.logger.info(f"🔮 JST Prediction for {symbol}: BUY Prob = {up_prob:.2%}")
             return up_prob

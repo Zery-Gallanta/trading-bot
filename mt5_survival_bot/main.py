@@ -1,17 +1,25 @@
+"""
+main.py
+Main entry point for Institutional ICT Silver Bullet Trading Bot.
+"""
+
 import sys
-import os
-
-# Reconfigure stdout/stderr to UTF-8 to prevent encoding errors on Windows console
 if hasattr(sys.stdout, "reconfigure"):
-    sys.stdout.reconfigure(encoding="utf-8")
-if hasattr(sys.stderr, "reconfigure"):
-    sys.stderr.reconfigure(encoding="utf-8")
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
-# Add the 'src' directory to Python path
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "src"))
+import os
+from pathlib import Path
 
-# Import and execute the connector
-import mt5_live_trading_connector
+BASE_DIR = Path(__file__).resolve().parent
+sys.path.insert(0, str(BASE_DIR / "src"))
+
+from bot_orchestrator import InstitutionalTradingBot
 
 if __name__ == "__main__":
-    mt5_live_trading_connector.main()
+    config_file = str(BASE_DIR / "config" / "bot_config.json")
+    bot = InstitutionalTradingBot(config_file)
+    bot.start()

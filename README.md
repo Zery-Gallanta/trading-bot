@@ -1,80 +1,71 @@
-# Autonomous Trading Systems: ML-Driven Crypto Bot & LLM-Validated Forex Bot
+# Autonomous Trading Systems: Multi-Timeframe ML & Institutional MT5 Engine
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![Scikit-Learn](https://img.shields.io/badge/scikitlearn-latest-orange.svg)](https://scikit-learn.org/)
-[![Ollama](https://img.shields.io/badge/ollama-qwen3.5--9b-purple.svg)](https://ollama.com/)
+[![Scikit-Learn](https://img.shields.io/badge/scikitlearn-HistGradientBoosting-orange.svg)](https://scikit-learn.org/)
 [![MetaTrader 5](https://img.shields.io/badge/MetaTrader-5-blue.svg)](https://www.metaquotes.net/en/metatrader5)
 [![Telegram API](https://img.shields.io/badge/Telegram-API-blue.svg)](https://core.telegram.org/)
+[![Forex Factory](https://img.shields.io/badge/Forex%20Factory-News%20Guard-red.svg)](https://www.forexfactory.com/)
 
-An enterprise-grade, dual-engine autonomous trading system featuring:
-1. **Machine Learning Crypto Bot (Tokocrypto/CCXT)**: A neural network classifier (MLP) utilizing multi-regime analysis to execute trades.
-2. **AI-Validated Forex Bot (MetaTrader 5)**: An autonomous agent connecting technical indicators with local LLM reasoning (Qwen 3.5) to validate entries and manage risk parameters.
+An enterprise-grade, institutional algorithmic trading ecosystem featuring:
+1. **10,000-Candle Multi-Timeframe Machine Learning Bot (MT5 Gold/Forex)**: Automated online feature extraction and predictive modeling (`HistGradientBoosting` in Scikit-Learn) with ICT market structure synergy.
+2. **Economic News Calendar & Volatility Guard**: Integrated Forex Factory news engine that freezes trading before and after high-impact events (CPI, NFP, FOMC).
+3. **Multi-Stage Position Management**: Dynamic 50% partial take-profit at 1R, automatic breakeven shift, runner management up to 2R+, and daily circuit breakers.
+4. **Interactive Telegram Telemetry**: Bi-directional command dispatching (`/status`, `/pause`, `/resume`, `/closeall`) for real-time mobile risk control.
+5. **Machine Learning Crypto Bot (Tokocrypto/CCXT)**: Dual-regime neural network classifier for cryptocurrency pairs.
 
 ---
 
 ## 📐 System Architecture
 
 ```
-                                  [ Market Data Feed ]
-                                    /              \
-                                   /                \
-        [ Engine A: Crypto MLP Bot ]            [ Engine B: Forex MT5 Bot ]
-                    │                                        │
-         Extracts Technical Indicators             Extracts Indicators (EMA, RSI, MACD)
-        (RSI, ADX, Bollinger Bands, ATR)                     │
-                    │                                        │
-           Neural Network Inference                  Local LLM Invalidation Check
-            (Scikit-Learn MLP)                     (Ollama Qwen 3.5 / Confidence > 80%)
-                    │                                        │
-         Dynamic TP/SL via ATR                      Dynamic ATR Risk Engine (1.5x)
-                    │                                        │
-         Execution: Tokocrypto API                  Execution: HFM MT5 Connector
-                    \                                        /
-                     \                                      /
-                     [ Unified Telegram Telemetry & Controls ]
+                                  [ Live Market Tick & Candle Stream ]
+                                                    │
+                   ┌────────────────────────────────┴────────────────────────────────┐
+                   ▼                                                                 ▼
+      [ Engine A: Institutional MT5 Bot ]                               [ Engine B: Crypto MLP Bot ]
+                   │                                                                 │
+    Top-Down Multi-Timeframe Ingestion                                  Technical Indicator Extraction
+        (H1 Macro, M30, M15, M5)                                       (RSI, ADX, Bollinger Bands, ATR)
+                   │                                                                 │
+    10,000-Candle ML Model Pipeline                                       Neural Network Classifier
+      (Scikit-Learn HistGradientBoosting)                                   (Scikit-Learn MLP)
+                   │                                                                 │
+   Forex Factory Economic News Guard                                       Execution via Tokocrypto
+  (Auto-freeze on High-Impact USD Events)                                            │
+                   │                                                                 │
+  ICT Market Structure & Killzone Filter                                             │
+      (Liquidity Sweeps, FVG, MSS)                                                   │
+                   │                                                                 │
+      Multi-Stage Execution Engine                                                   │
+   (50% TP @ 1R, Breakeven Lock, 2R Runner)                                          │
+                   │                                                                 │
+                   └────────────────────────────────┬────────────────────────────────┘
+                                                    │
+                                  [ Bi-Directional Telegram Telemetry ]
+                                    (/status, /pause, /resume, /closeall)
 ```
 
 ---
 
-## 🤖 Engine A: Neural Network Crypto Bot
+## 🤖 Engine A: Institutional 10k-Candle MTF Machine Learning Bot (MT5)
 
-The cryptocurrency engine is designed for **ETH/USDT** and **BTC/USDT** on the Tokocrypto exchange (via CCXT). 
+Designed for institutional execution on **XAUUSD (Gold)** and major Forex pairs via MetaTrader 5.
 
-### Key Features
-* **Neural Network Classifier**: Built on a `Multi-Layer Perceptron (MLP)` neural network in scikit-learn, predicting price movements based on 11 technical feature inputs:
-  * Momentum: RSI, Stochastic RSI (K & D lines).
-  * Trend: ADX, EMA 9/21 ratio, EMA 50/200 ratio, Volume ratios.
-  * Volatility: Bollinger Bands width, Price deviation to Lower Band, ATR ratio.
-* **Multi-Regime Strategy**: Automatically detects market state (Sideways vs. Trending) and modifies trade logic accordingly.
-* **State Management**: Persistent JSON-based state handling to protect active positions against system power cycles.
-* **Risk Engine**: Automated trailing stop-loss (TSL) with break-even points, dynamic TP/SL calibrated via Average True Range (ATR), and cooldown periods.
+### Key Capabilities
+* **10,000-Candle Dataset Training**: Pulls 10,000 historic candles across M5, M15, M30, and H1 timeframes upon startup.
+* **Predictive Pipeline**: Computes 18 multi-timeframe features (EMA alignment ratios, RSI momentum across timeframes, and ATR volatility) with forward risk-to-reward target labeling.
+* **ICT Market Structure & Killzones**: Filters trade candidates based on London (07:00–11:00 UTC) and New York (12:00–17:00 UTC) trading sessions, liquidity sweeps, and Fair Value Gaps (FVG).
+* **Forex Factory News Guard**: Automatically downloads and caches global economic events. Prevents opening positions within 20 minutes before and 10 minutes after high-impact USD economic releases.
+* **Execution & Stacking**: Employs dynamic position management with automatic 50% partial take-profit at 1R, automatic breakeven stop adjustment, and controlled order stacking with minimum pip spacing.
 
 ---
 
-## 📈 Engine B: LLM-Validated Forex Bot
+## 📈 Engine B: Neural Network Crypto Bot (Tokocrypto)
 
-The Forex engine connects python-based analytical pipelines to **MetaTrader 5** (tested with HFM Demo accounts).
-
-### Key Features
-* **AI Sentiment & Entry Filtering**: Queries a local Ollama instance running `qwen3.5:9b` to analyze technical indicators (EMA crossovers, MACD histogram, RSI overbought/oversold) and validates entries only when confidence exceeds **80%**.
-* **Strict Capital Preservation**:
-  * **Compounding Lot Sizing**: Automatically risks exactly **5.0%** of total account equity per trade.
-  * **Daily Loss Limit**: Built-in circuit breaker halts all new trade entries if daily loss exceeds **15.0%**.
-  * **Emergency Drawdown Stop**: Closes all open positions and shuts down the bot if total account drawdown exceeds **25.0%**.
-* **Trade Management**: Dynamically manages trailing stops and shifts stop-loss to break-even once the trade reaches `1.0x ATR` in profit.
-
----
-
-## 📊 Backtest & Performance Summary
-
-The system was evaluated in a high-fidelity historical backtest using 1-Hour interval candle data.
-
-### Crypto Bot (BTC/USDT, 1-Hour Timeframe, 6 Months)
-* **Telemetry Sample Size**: 4,319 candles
-* **Win Rate**: **68.75%** (completed round-trip trades)
-* **Max Drawdown**: **-3.46%**
-* **Capital Return**: High stability under sideways regimes (RSI 30-70), which accounted for **88.49%** of the backtest period.
-* **Operational Verdict**: **LAYAK LIVE TRADING** (Fit for live production deployments due to high win-rate and low drawdown characteristics).
+Built for cryptocurrency markets (ETH/USDT, BTC/USDT) via CCXT:
+* **MLP Classifier**: 11-feature input neural network predicting price movements across trending and sideways market regimes.
+* **Persistent State Tracking**: JSON-backed state recovery guaranteeing zero position loss across system reboots.
+* **Risk Engine**: Trailing stop-loss, dynamic ATR-calibrated stop loss / take profit, and consecutive loss cooldowns.
 
 ---
 
@@ -82,80 +73,68 @@ The system was evaluated in a high-fidelity historical backtest using 1-Hour int
 
 ```
 .
-├── bot.py                  # Main Crypto Trading Bot (Tokocrypto)
-├── backtest.py             # Backtesting suite for multi-regime evaluation
-├── config.yaml             # Main configuration file (Crypto parameters)
-├── model.joblib            # Trained Scikit-Learn MLP Classifier weights
-├── state.json              # Active bot state persistence file
-├── evaluation_log.json     # Telemetry evaluation and trade performance logging
+├── mt5_survival_bot/           # Main Institutional MT5 Trading Engine
+│   ├── main.py                 # Bot entry point
+│   ├── TB5.bat                 # One-click desktop launcher
+│   ├── config/
+│   │   └── bot_config.example.json  # Configuration template (MT5, Risk, Telegram)
+│   └── src/
+│       ├── bot_orchestrator.py # Master loop & orchestration
+│       ├── ml_trend_engine.py  # 10k-Candle ML training & inference pipeline
+│       ├── strategy_silver_bullet.py # ICT Killzones, FVG, & liquidity scanner
+│       ├── news_engine.py      # Forex Factory economic news volatility guard
+│       ├── risk_manager.py     # Lot sizing, breakeven, and circuit breakers
+│       ├── mt5_executor.py     # MetaTrader 5 order execution interface
+│       └── telegram_bot.py     # Interactive Telegram bot handler
 │
-├── MT5/                    # Forex Trading Engine
-│   ├── main.py             # Entry point for MT5 trading loop
-│   ├── config.yaml         # Credentials and risk limits for MT5/Telegram
-│   ├── core/
-│   │   ├── ai_engine.py    # Local Ollama Qwen API interface & parsing
-│   │   ├── market_data.py  # MT5 indicators (EMA, RSI, MACD, ATR)
-│   │   ├── risk_manager.py # Risk calculator, lot sizing, circuit breakers
-│   │   └── executor.py     # Order manager and trailing stop handler
-│   └── comms/
-│       └── telegram_bot.py # Telegram integration (status, pause, closeall commands)
+├── bot.py                      # Crypto trading bot (Tokocrypto / CCXT)
+├── backtest.py                 # Crypto multi-regime backtesting suite
+├── requirements.txt            # Python dependencies
+└── README.md                   # System documentation
 ```
 
 ---
 
-## 🚀 Setup & Installation
+## 🚀 Setup & Quick Start
 
-### Prerequisites
-* Windows OS (Required for MetaTrader 5 integration)
-* Python 3.10 or newer
-* Ollama installed and running (`ollama pull qwen3.5:9b`)
-* MetaTrader 5 terminal installed and logged into a demo/live account
+### 1. Prerequisites
+* Windows 10/11 (Required for MetaTrader 5 API integration)
+* Python 3.10+
+* MetaTrader 5 Terminal installed and logged into your broker account
 
-### Setup Steps
-1. **Clone the repository and install dependencies**:
-   ```bash
-   pip install -r requirements.txt
-   ```
-2. **Configure your API keys and credentials**:
-   * Create a `.env` file in the root directory:
-     ```env
-     TOKOCRYPTO_API_KEY="your_api_key"
-     TOKOCRYPTO_SECRET_KEY="your_secret_key"
-     TELEGRAM_BOT_TOKEN="your_bot_token"
-     TELEGRAM_CHAT_ID="your_chat_id"
-     ```
-   * Set up your broker credentials in `MT5/config.yaml`.
+### 2. Installation
+```bash
+git clone https://github.com/Zery-Gallanta/trading-bot.git
+cd trading-bot
+pip install -r requirements.txt
+```
 
-3. **Start the local AI model (for Forex bot)**:
-   ```bash
-   ollama serve
-   ollama run qwen3.5:9b
-   ```
+### 3. Configuration
+1. Copy `mt5_survival_bot/config/bot_config.example.json` to `mt5_survival_bot/config/bot_config.json`.
+2. Fill in your broker account number, password, server, and Telegram bot token.
 
-4. **Run the systems**:
-   * **Crypto Bot (Dry-run mode)**:
-     ```bash
-     python bot.py
-     ```
-   * **Forex Bot (Dry-run / Simulation mode)**:
-     ```bash
-     python MT5/main.py --dry-run
-     ```
-   * **Forex Bot (Live trading mode)**:
-     ```bash
-     python MT5/main.py
-     ```
+### 4. Running the Bot
+Launch directly with Python or using the provided batch launcher:
+```bash
+# Via batch launcher
+./TB5.bat
+
+# Or directly via Python
+python mt5_survival_bot/main.py
+```
 
 ---
 
-## 🎮 Telegram Telemetry & Remote Controls
-The bots transmit live updates to Telegram and accept incoming commands:
-* `/status` — View current balance, open positions, P&L, and system uptime.
-* `/pause` — Halts new trade entries while continuing to manage active open trades.
-* `/resume` — Resumes trade entry logic.
-* `/closeall` — Triggers emergency liquidation, closing all open positions immediately.
+## 🎮 Interactive Telegram Commands
+
+The bot provides real-time notifications and full remote control via Telegram:
+* `/status` — View current balance, open positions, unrealized P&L, and system health.
+* `/pause` — Halts opening new trades while preserving active position management.
+* `/resume` — Resumes normal execution and signal evaluation.
+* `/closeall` — Emergency liquidation: closes all open orders immediately.
+* `/help` — Displays command menu and operating instructions.
 
 ---
 
 ## ⚠️ Disclaimer
-*Trading financial instruments involves significant risk. These systems are provided for educational and research purposes only. Always test extensively in simulation (dry-run/demo) environments before deploying capital.*
+*Trading financial instruments involves substantial risk of loss and is not suitable for every investor. This software is provided strictly for educational and research purposes. Always test thoroughly in demo/simulation accounts before deploying capital.*

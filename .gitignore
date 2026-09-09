@@ -1,8 +1,16 @@
 .env
 venv/
+**/venv/
 logs/
 log.txt
 __pycache__/
+**/__pycache__/
 *.pyc
 .idea/
 .vscode/
+**/config/bot_config.json
+**/config/mt5_credentials.json
+**/config/news_cache.json
+**/config/trade_memory.json
+*.joblib
+**/models/*.joblib

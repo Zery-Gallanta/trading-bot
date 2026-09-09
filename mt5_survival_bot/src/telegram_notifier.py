@@ -231,7 +231,6 @@ class TelegramNotifier:
                 "buy": self._cmd_manual_buy,
                 "sell": self._cmd_manual_sell,
                 "deepseek": self._cmd_toggle_deepseek,
-                "tanya": self._cmd_tanya,
                 "help": self._cmd_help
             }
             
@@ -667,25 +666,6 @@ class TelegramNotifier:
         else:
             await update.message.reply_text("⚠️ DeepSeek toggle callback not registered.")
 
-    async def _cmd_tanya(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE):
-        if not await self._auth(update):
-            return
-        if not ctx.args:
-            await update.message.reply_text("⚠️ <b>Format salah.</b> Gunakan: <code>?tanya [pertanyaan Anda]</code>", parse_mode="HTML")
-            return
-            
-        question = " ".join(ctx.args)
-        await update.message.reply_text("🤔 <b>Sedang berpikir...</b> Mohon tunggu...", parse_mode="HTML")
-        
-        if self._tanya_ai_fn:
-            try:
-                response_text = self._tanya_ai_fn(question)
-                await update.message.reply_text(f"🧠 <b>Jawaban AI:</b>\n\n{response_text}", parse_mode="HTML")
-            except Exception as exc:
-                await update.message.reply_text(f"❌ Error: {exc}")
-        else:
-            await update.message.reply_text("⚠️ Tanya AI callback not registered.")
-
     async def _cmd_help(self, update: Update, ctx: ContextTypes.DEFAULT_TYPE):
         if not await self._auth(update):
             return
@@ -1038,21 +1018,20 @@ class TelegramNotifier:
         news_val = "ON 🟢" if s.get("news_filter_enabled", True) else "OFF 🔴"
         deepseek_val = "ON 🧠 (DeepSeek)" if s.get("deepseek_trader_enabled", False) else "OFF 🔴"
         
-        # AI Predictions Formatter
+        # AI Predictions Formatter (JST Model)
         prob_str = ""
         probs = s.get("latest_probabilities", {})
         if probs:
             prob_lines = []
             for sym, p in probs.items():
                 prob_lines.append(f"<code>{sym}</code>: BUY {p*100:.1f}% | SELL {(1.0-p)*100:.1f}%")
-            prob_str = "\n\n🔮 <b>AI Predictions:</b>\n" + "\n".join(prob_lines)
+            prob_str = "\n\n🔮 <b>AI JST Predictions:</b>\n" + "\n".join(prob_lines)
 
         return (
             f"📊 <b>Bot Status (SMC Sniper)</b>\n"
             f"━━━━━━━━━━━━━━━━━━━━\n"
             f"State:           <code>{state}</code>\n"
             f"Mode:            <code>{mode_label}</code>\n"
-            f"DeepSeek Engine: <code>{deepseek_val}</code>\n"
             f"AI JST Filter:   <code>{jst_filter}</code>\n"
             f"AI Override:     <code>{ai_override}</code>\n"
             f"Bollinger Filter:<code>{bollinger}</code>\n"

@@ -172,15 +172,29 @@ class TradeExecutor:
 
     # ── Position Lifecycles & Management ──
 
-    def manage_open_positions(self, symbol: str, atr: float):
+    def manage_open_positions(
+        self, 
+        symbol: str, 
+        atr: float, 
+        h4_trend: str = "WAIT", 
+        h1_trend: str = "WAIT", 
+        m1_trend: str = "WAIT"
+    ):
         """
         Iterates over active positions for a symbol and applies rules.
         """
         positions = self.get_open_positions(symbol)
         for pos in positions:
-            self._manage_position(pos, atr)
+            self._manage_position(pos, atr, h4_trend, h1_trend, m1_trend)
 
-    def _manage_position(self, pos: Any, atr: float):
+    def _manage_position(
+        self, 
+        pos: Any, 
+        atr: float, 
+        h4_trend: str = "WAIT", 
+        h1_trend: str = "WAIT", 
+        m1_trend: str = "WAIT"
+    ):
         ticket     = pos.ticket
         symbol     = pos.symbol
         pos_type   = pos.type  # 0=BUY, 1=SELL
@@ -214,53 +228,88 @@ class TradeExecutor:
         tp1_target = open_price + sl_distance if pos_type == 0 else open_price - sl_distance
         new_sl = current_sl
 
-        # ── 1. 50% Partial Close & Breakeven Trigger (TP1 at 1:1 RR) ──
-        if ticket not in self._partially_closed:
-            is_tp1_reached = False
-            if pos_type == 0 and current_price >= tp1_target:
-                is_tp1_reached = True
-            elif pos_type == 1 and current_price <= tp1_target:
-                is_tp1_reached = True
+        # ── 1. 50% Partial Close & Breakeven Trigger (Bypassed to allow full TP2 run without premature cuts) ──
+        if False:  # Disabling partial close and breakeven adjustment
+            if ticket not in self._partially_closed:
+                is_tp1_reached = False
+                if pos_type == 0 and current_price >= tp1_target:
+                    is_tp1_reached = True
+                elif pos_type == 1 and current_price <= tp1_target:
+                    is_tp1_reached = True
 
-            if is_tp1_reached:
-                if self.config.get("scalping_mode_enabled", False):
-                    print(f"🎯 [EXECUTOR] {symbol} TP1 reached (1:1 RR) in SCALPING MODE. Closing entire position.")
+                if is_tp1_reached:
+                    if self.config.get("scalping_mode_enabled", False):
+                        print(f"🎯 [EXECUTOR] {symbol} TP1 reached (1:1 RR) in SCALPING MODE. Closing entire position.")
+                        if self._close_one(pos):
+                            return
+
+                    print(f"🎯 [EXECUTOR] {symbol} TP1 reached (1:1 RR). Triggering 50% partial close.")
+                    sym = self._sym_info(symbol)
+                    if sym is not None:
+                        step = sym.volume_step
+                        min_v = sym.volume_min
+                        half_lot = pos.volume / 2.0
+                        half_lot = math.floor(half_lot / step) * step
+                        
+                        if half_lot >= min_v:
+                            if self._partial_close_one(pos, half_lot):
+                                self._partially_closed.add(ticket)
+                        else:
+                            logger.warning(f"Position volume {pos.volume} too small to partition.")
+                            self._partially_closed.add(ticket)  # skip to BE directly
+                    elif self.dry_run:
+                        self._partially_closed.add(ticket)
+
+                    # Set Stop Loss to Secure Breakeven (entry price + small cushion to cover cost/spread)
+                    secure_offset = 0.2 * atr
+                    new_sl = open_price + secure_offset if pos_type == 0 else open_price - secure_offset
+                    self._be_set.add(ticket)
+                    print(f"   📌 [EXECUTOR] Stop Loss moved to Secure Breakeven | {symbol} | ticket={ticket} | SL→{new_sl:.4f}")
+                    logger.info(f"SL moved to Secure Breakeven | ticket={ticket} | SL={new_sl:.4f}")
+
+
+
+        # ── 1.5. Trend Reversal Early Close on Spike (Bypassed to allow 1:2 RR to run fully) ──
+        is_trend_reversed = False
+        if False:  # Disabling early close to let TP2 hit fully
+            if pos_type == 0:  # BUY Position
+                if m1_trend == "BEARISH":
+                    is_trend_reversed = True
+            else:  # SELL Position
+                if m1_trend == "BULLISH":
+                    is_trend_reversed = True
+
+            if is_trend_reversed:
+                # Posisikan exit threshold sedikit di zona hijau (profit)
+                # BUY: entry + 0.05*ATR | SELL: entry - 0.05*ATR
+                exit_threshold = open_price + (0.05 * atr) if pos_type == 0 else open_price - (0.05 * atr)
+                can_early_close = False
+                if pos_type == 0 and current_price >= exit_threshold:  # BUY position is in profit
+                    can_early_close = True
+                elif pos_type == 1 and current_price <= exit_threshold:  # SELL position is in profit
+                    can_early_close = True
+
+                if can_early_close:
+                    pnl = pos.profit
+                    print(f"🔄 [EXECUTOR] Trend reversal confirmed for {symbol} (#{ticket}). Spike to Profit/BE reached (PnL: ${pnl:+.2f}). Closing early to protect capital.")
+                    logger.info(f"Trend reversal early close on spike | ticket={ticket} | PnL=${pnl:+.2f}")
                     if self._close_one(pos):
-                        return
+                        return  # Position closed, exit further management
 
-                print(f"🎯 [EXECUTOR] {symbol} TP1 reached (1:1 RR). Triggering 50% partial close.")
-                sym = self._sym_info(symbol)
-                if sym is not None:
-                    step = sym.volume_step
-                    min_v = sym.volume_min
-                    half_lot = pos.volume / 2.0
-                    half_lot = math.floor(half_lot / step) * step
-                    
-                    if half_lot >= min_v:
-                        if self._partial_close_one(pos, half_lot):
-                            self._partially_closed.add(ticket)
-                    else:
-                        logger.warning(f"Position volume {pos.volume} too small to partition.")
-                        self._partially_closed.add(ticket)  # skip to BE directly
-                elif self.dry_run:
-                    self._partially_closed.add(ticket)
-
-                # Set Stop Loss to Breakeven (entry price)
-                new_sl = open_price
-                self._be_set.add(ticket)
-                print(f"   📌 [EXECUTOR] Stop Loss moved to Breakeven | {symbol} | ticket={ticket} | SL→{new_sl:.4f}")
-                logger.info(f"SL moved to Breakeven | ticket={ticket} | SL={new_sl:.4f}")
-
-        # ── 2. Trailing Stop (After partial close has been completed) ──
-        if ticket in self._be_set:
-            if pos_type == 0:  # BUY
-                proposed = current_price - atr
-                if proposed > current_sl:
-                    new_sl = proposed
-            else:  # SELL
-                proposed = current_price + atr
-                if proposed < current_sl:
-                    new_sl = proposed
+        # ── 2. Trailing Stop (Bypassed to prevent tight premature stop-outs on M1 noise) ──
+        if False:
+            in_profit_buy  = (pos_type == 0 and current_price > (open_price + 0.5 * atr))
+            in_profit_sell = (pos_type == 1 and current_price < (open_price - 0.5 * atr))
+            
+            if ticket in self._be_set or in_profit_buy or in_profit_sell:
+                if pos_type == 0:  # BUY
+                    proposed = current_price - (1.0 * atr)
+                    if proposed > current_sl:
+                        new_sl = proposed
+                else:  # SELL
+                    proposed = current_price + (1.0 * atr)
+                    if proposed < current_sl:
+                        new_sl = proposed
 
         # ── 3. Apply Stop Loss Update ──
         if abs(new_sl - current_sl) > 1e-5:

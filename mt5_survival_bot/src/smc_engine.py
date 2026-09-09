@@ -100,9 +100,16 @@ class SMCEngine:
     def detect_structure(self, df: pd.DataFrame, swings: List[Dict[str, Any]]) -> Tuple[str, Optional[Dict[str, Any]]]:
         """
         Determines current structural bias (BULLISH/BEARISH) and detects the latest BOS/CHoCH.
+        Uses EMA-based fallback bias when swings are insufficient, instead of defaulting to BULLISH.
         """
-        if not swings:
-            return "BULLISH", None
+        if not swings or len(df) < 20:
+            # EMA fallback: use EMA9 vs EMA21 to determine bias
+            closes = df["close"].values
+            if len(closes) >= 21:
+                ema9  = pd.Series(closes).ewm(span=9,  adjust=False).mean().iloc[-1]
+                ema21 = pd.Series(closes).ewm(span=21, adjust=False).mean().iloc[-1]
+                return ("BULLISH" if ema9 > ema21 else "BEARISH"), None
+            return "NEUTRAL", None
 
         # Track the last swings
         sh_swings = [s for s in swings if s["type"] == "SH"]
@@ -169,8 +176,9 @@ class SMCEngine:
         avg_body = np.mean(bodies[-50:]) if len(bodies) >= 50 else np.mean(bodies)
 
         for i in range(1, len(df) - 1):
-            is_bullish_impulse = (closes[i] > opens[i]) and (bodies[i] >= avg_body * 1.5)
-            is_bearish_impulse = (closes[i] < opens[i]) and (bodies[i] >= avg_body * 1.5)
+            # Threshold lowered from 1.5x to 1.2x for M1 sensitivity (candle bodies are smaller on M1)
+            is_bullish_impulse = (closes[i] > opens[i]) and (bodies[i] >= avg_body * 1.2)
+            is_bearish_impulse = (closes[i] < opens[i]) and (bodies[i] >= avg_body * 1.2)
 
             # Bullish Order Block (look at candle i-1 if it was bearish)
             if is_bullish_impulse and closes[i-1] < opens[i-1]:
@@ -348,8 +356,8 @@ class SMCEngine:
         highs  = df["high"].values
         lows   = df["low"].values
 
-        # Check last 3 candles for sweeps
-        lookback_bars = 3
+        # Expanded to 5 candles (= 5 minutes on M1) to catch more valid sweeps
+        lookback_bars = 5
         
         # Collect recent structural levels to check
         eqh = pools.get("EQH", [])
@@ -444,27 +452,34 @@ class SMCEngine:
     def check_session(self, current_time_utc: datetime) -> Tuple[bool, bool]:
         """
         Returns (is_active_session, is_overlap_session).
-        Active sessions: London (07:00-15:00 UTC) OR New York (12:00-21:00 UTC).
-        Overlap session: London & NY Overlap (12:00-15:00 UTC).
+        Active sessions: Asia (00:00-08:00 UTC), London (07:00-15:00 UTC), New York (12:00-21:00 UTC).
+        'Overlap' (c6 point) = any of the 3 named sessions is active (generous for M1 scalping).
+        WIB reference: Asia = 07:00-15:00 WIB, London = 14:00-22:00 WIB, NY = 19:00-04:00 WIB.
         """
         # Convert datetime to time object
         t = current_time_utc.time()
         
-        # London: 07:00 to 15:00 UTC
+        # Asia session: 00:00 to 08:00 UTC (07:00–15:00 WIB)
+        asia_start  = time(0, 0)
+        asia_end    = time(8, 0)
+        is_asia = (asia_start <= t < asia_end)
+
+        # London: 07:00 to 15:00 UTC (14:00–22:00 WIB)
         london_start = time(7, 0)
         london_end   = time(15, 0)
         is_london = (london_start <= t < london_end)
         
-        # New York: 12:00 to 21:00 UTC
+        # New York: 12:00 to 21:00 UTC (19:00–04:00 WIB)
         ny_start = time(12, 0)
         ny_end   = time(21, 0)
         is_ny = (ny_start <= t < ny_end)
 
-        is_active = is_london or is_ny
-        is_overlap = is_london and is_ny
+        is_active = is_asia or is_london or is_ny
+        # c6 point is awarded whenever ANY named session is active (not just overlap)
+        is_overlap = is_active
         
-        # Friday afternoon filter: Avoid new trades after 15:00 UTC on Friday
-        if current_time_utc.weekday() == 4 and t >= time(15, 0):
+        # Friday afternoon filter: Avoid new trades after 19:00 UTC on Friday
+        if current_time_utc.weekday() == 4 and t >= time(19, 0):
             return False, False
 
         return is_active, is_overlap
@@ -487,17 +502,26 @@ class SMCEngine:
         df_h4  = data["macro"]
         df_h1  = data["intermediate"]
         df_m15 = data["main"]
+        df_m15_real = data.get("m15")
         tick   = data["tick"]
+        jst_up_prob = data.get("jst_up_prob", 0.5)
 
         # ── Swing structure ──
         swings_h4  = self.detect_swings(df_h4,  self.swing_left_h4,  self.swing_right_h4)
         swings_h1  = self.detect_swings(df_h1,  self.swing_left_h1,  self.swing_right_h1)
-        swings_m5  = self.detect_swings(df_m15, self.swing_left_m15, self.swing_right_m15)
+        swings_m1  = self.detect_swings(df_m15, self.swing_left_m15, self.swing_right_m15)
+        
+        # ── Swing structure for real M15 if available ──
+        if df_m15_real is not None:
+            swings_m15 = self.detect_swings(df_m15_real, self.swing_left_m15, self.swing_right_m15)
+            m15_trend, _ = self.detect_structure(df_m15_real, swings_m15)
+        else:
+            m15_trend = "WAIT"
 
         # ── Trend direction ──
         h4_trend, _ = self.detect_structure(df_h4, swings_h4)
         h1_trend, h1_break = self.detect_structure(df_h1, swings_h1)
-        m5_trend, m5_break = self.detect_structure(df_m15, swings_m5)
+        m1_trend, m1_break = self.detect_structure(df_m15, swings_m1)
 
         # ── Key Levels: OB & FVG ──
         h1_obs  = self.find_order_blocks(df_h1)
@@ -505,11 +529,11 @@ class SMCEngine:
 
         # ── Liquidity & Stop Hunts ──
         pools_h1  = self.find_liquidity_pools(swings_h1)
-        pools_m5  = self.find_liquidity_pools(swings_m5)
-        m5_sweeps = self.detect_liquidity_sweep(df_m15, swings_m5, pools_m5)
+        pools_m1  = self.find_liquidity_pools(swings_m1)
+        m1_sweeps = self.detect_liquidity_sweep(df_m15, swings_m1, pools_m1)
 
         # ── Candlestick Patterns ──
-        m5_patterns = self.detect_candle_patterns(df_m15)
+        m1_patterns = self.detect_candle_patterns(df_m15)
 
         # ── Session & Timing ──
         now_utc = datetime.utcnow()
@@ -527,7 +551,6 @@ class SMCEngine:
         # Check H1 Bullish OBs
         bull_obs = [ob for ob in h1_obs if ob["type"] == "BULLISH"]
         for ob in bull_obs:
-            # Price touches the top of OB
             if ob["low"] <= ask_price <= ob["high"] * 1.0005:
                 c2_buy = True
                 bullish_ob_zone = ob
@@ -541,23 +564,26 @@ class SMCEngine:
                     c2_buy = True
                     break
 
-        # 3. M5 Reversal (CHoCH in BUY direction)
-        c3_buy = (m5_break is not None and m5_break["type"] == "CHoCH" and m5_break["direction"] == "BULLISH")
-        # Alternative: if structure is already bullish on M5
+        # 3. M1 Reversal (CHoCH in BUY direction)
+        c3_buy = (m1_break is not None and m1_break["type"] == "CHoCH" and m1_break["direction"] == "BULLISH")
+        # Alternative: if structure is already bullish on M1
         if not c3_buy:
-            c3_buy = (m5_trend == "BULLISH")
+            c3_buy = (m1_trend == "BULLISH")
 
         # 4. Liquidity Sweep
-        c4_buy = m5_sweeps["BULLISH_SWEEP"]
+        c4_buy = m1_sweeps["BULLISH_SWEEP"]
 
         # 5. Candle Confirmation
-        c5_buy = m5_patterns["BULLISH_ENGULFING"] or m5_patterns["BULLISH_PINBAR"]
+        c5_buy = m1_patterns["BULLISH_ENGULFING"] or m1_patterns["BULLISH_PINBAR"]
 
         # 6. Session Timing
         c6_buy = is_overlap
 
-        # Calculate BUY Score
-        buy_score = sum([c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy])
+        # Calculate BUY Score (Force to 0 if macro trend is BEARISH to prevent buying in downtrend)
+        if h4_trend == "BEARISH":
+            buy_score = 0
+        else:
+            buy_score = sum([c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy])
 
         # ── CONFLUENCE CHECKLIST: SELL ──
         # 1. H4 Trend Alignment
@@ -584,31 +610,35 @@ class SMCEngine:
                     c2_sell = True
                     break
 
-        # 3. M5 Reversal (CHoCH in SELL direction)
-        c3_sell = (m5_break is not None and m5_break["type"] == "CHoCH" and m5_break["direction"] == "BEARISH")
-        # Alternative: if structure is already bearish on M5
+        # 3. M1 Reversal (CHoCH in SELL direction)
+        c3_sell = (m1_break is not None and m1_break["type"] == "CHoCH" and m1_break["direction"] == "BEARISH")
+        # Alternative: if structure is already bearish on M1
         if not c3_sell:
-            c3_sell = (m5_trend == "BEARISH")
+            c3_sell = (m1_trend == "BEARISH")
 
         # 4. Liquidity Sweep
-        c4_sell = m5_sweeps["BEARISH_SWEEP"]
+        c4_sell = m1_sweeps["BEARISH_SWEEP"]
 
         # 5. Candle Confirmation
-        c5_sell = m5_patterns["BEARISH_ENGULFING"] or m5_patterns["BEARISH_PINBAR"]
+        c5_sell = m1_patterns["BEARISH_ENGULFING"] or m1_patterns["BEARISH_PINBAR"]
 
         # 6. Session Timing
         c6_sell = is_overlap
 
-        # Calculate SELL Score
-        sell_score = sum([c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell])
+        # Calculate SELL Score (Force to 0 if macro trend is BULLISH to prevent selling in uptrend)
+        if h4_trend == "BULLISH":
+            sell_score = 0
+        else:
+            sell_score = sum([c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell])
 
         # ── Print diagnostic logs ──
         print(f"\n📊 [SMC ENGINE] Evaluating {symbol} at {now_utc.strftime('%H:%M:%S')} UTC...")
-        print(f"   H4 Trend: {h4_trend} | H1 Trend: {h1_trend} | M5 Trend: {m5_trend}")
-        print(f"   H1 unmitigated OBs: {len(h1_obs)} | FVGs: {len(h1_fvgs)}")
-        print(f"   M5 Liquidity Sweep: {m5_sweeps}")
-        print(f"   M5 Patterns: {m5_patterns}")
+        print(f"   H1 Trend: {h4_trend} | M15 Trend: {h1_trend} | M5 Trend: {m1_trend}")
+        print(f"   M15 unmitigated OBs: {len(h1_obs)} | FVGs: {len(h1_fvgs)}")
+        print(f"   M5 Liquidity Sweep: {m1_sweeps}")
+        print(f"   M5 Patterns: {m1_patterns}")
         print(f"   Session active: {is_session_active} (Overlap={is_overlap})")
+        print(f"   🔮 JST Prediction: BUY Prob = {jst_up_prob*100:.1f}% | SELL Prob = {(1.0-jst_up_prob)*100:.1f}%")
         print(f"   👉 BUY Score: {buy_score}/6 | Checklist: {[int(x) for x in [c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy]]}")
         print(f"   👉 SELL Score: {sell_score}/6 | Checklist: {[int(x) for x in [c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell]]}")
 
@@ -628,35 +658,38 @@ class SMCEngine:
         allow_buy = (bias_filter in ("BUY", "OFF"))
         allow_sell = (bias_filter in ("SELL", "OFF"))
 
-        if buy_score >= self.confluence_threshold and buy_score >= sell_score and allow_buy:
+        # MANDATORY RULE: Never trade against the macro trend!
+        # BUY requires H1 Trend == BULLISH (c1_buy == True)
+        # SELL requires H1 Trend == BEARISH (c1_sell == True)
+        if buy_score >= self.confluence_threshold and c1_buy and buy_score >= sell_score and allow_buy:
             action = "BUY"
             score = buy_score
-            confluences_list = ["H4 Trend UP", "H1 Zone Hit", "M5 Trend UP", "Liq Sweep", "M5 Candle", "Session Overlap"]
+            confluences_list = ["H4 Trend UP", "H1 Zone Hit", "M1 Trend UP", "Liq Sweep", "M1 Candle", "Session Overlap"]
             confluences_triggered = [confluences_list[idx] for idx, val in enumerate([c1_buy, c2_buy, c3_buy, c4_buy, c5_buy, c6_buy]) if val]
             reason = f"BUY setup triggered with {buy_score}/6 confluences: {', '.join(confluences_triggered)}"
             
             # SL placement structure level:
-            # Below M5 Swing Low or below H1 Order Block (whichever is tighter/closer to entry)
-            sl_list = [s for s in swings_m5 if s["type"] == "SL"]
-            m5_sl = sl_list[-1]["price"] if sl_list else df_m15["low"].iloc[-20:].min()
-            h1_ob_low = bullish_ob_zone["low"] if bullish_ob_zone else m5_sl
+            # Below M1 Swing Low or below H1 Order Block (whichever is tighter/closer to entry)
+            sl_list = [s for s in swings_m1 if s["type"] == "SL"]
+            m1_sl = sl_list[-1]["price"] if sl_list else df_m15["low"].iloc[-20:].min()
+            h1_ob_low = bullish_ob_zone["low"] if bullish_ob_zone else m1_sl
             # Closer to entry = higher value (tighter SL)
-            target_sl_structure = max(m5_sl, h1_ob_low)
+            target_sl_structure = max(m1_sl, h1_ob_low)
 
-        elif sell_score >= self.confluence_threshold and allow_sell:
+        elif sell_score >= self.confluence_threshold and c1_sell and allow_sell:
             action = "SELL"
             score = sell_score
-            confluences_list = ["H4 Trend DOWN", "H1 Zone Hit", "M5 Trend DOWN", "Liq Sweep", "M5 Candle", "Session Overlap"]
+            confluences_list = ["H4 Trend DOWN", "H1 Zone Hit", "M1 Trend DOWN", "Liq Sweep", "M1 Candle", "Session Overlap"]
             confluences_triggered = [confluences_list[idx] for idx, val in enumerate([c1_sell, c2_sell, c3_sell, c4_sell, c5_sell, c6_sell]) if val]
             reason = f"SELL setup triggered with {sell_score}/6 confluences: {', '.join(confluences_triggered)}"
             
             # SL placement structure level:
-            # Above M5 Swing High or above H1 Order Block (whichever is tighter/closer to entry)
-            sh_list = [s for s in swings_m5 if s["type"] == "SH"]
-            m5_sh = sh_list[-1]["price"] if sh_list else df_m15["high"].iloc[-20:].max()
-            h1_ob_high = bearish_ob_zone["high"] if bearish_ob_zone else m5_sh
+            # Above M1 Swing High or above H1 Order Block (whichever is tighter/closer to entry)
+            sh_list = [s for s in swings_m1 if s["type"] == "SH"]
+            m1_sh = sh_list[-1]["price"] if sh_list else df_m15["high"].iloc[-20:].max()
+            h1_ob_high = bearish_ob_zone["high"] if bearish_ob_zone else m1_sh
             # Closer to entry = lower value (tighter SL)
-            target_sl_structure = min(m5_sh, h1_ob_high)
+            target_sl_structure = min(m1_sh, h1_ob_high)
 
         # Session block safety check
         if action != "WAIT" and data.get("session_filter_enabled", True) and not is_session_active and score < 5:
@@ -672,5 +705,6 @@ class SMCEngine:
             "sl_structure_price": target_sl_structure,
             "h4_trend": h4_trend,
             "h1_trend": h1_trend,
-            "m5_trend": m5_trend
+            "m15_trend": m15_trend,
+            "m5_trend": m1_trend
         }

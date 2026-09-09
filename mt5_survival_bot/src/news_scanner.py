@@ -19,10 +19,20 @@ class NewsScanner:
     
     def __init__(self, logger=None):
         self.logger = logger or logging.getLogger("NewsScanner")
-        # List of critical keywords that spike XAUUSD (Gold) volatility
+        # List of critical keywords that spike market volatility
+        # NOTE: Use specific phrases to avoid false positives
+        #       e.g. "jerome powell" not bare "powell" (avoids Powell Industries etc.)
         self.high_impact_keywords = [
             "cpi", "fomc", "nfp", "non-farm payroll", "interest rate",
-            "inflation", "fed", "powell", "suku bunga", "tarif", "war", "escalation"
+            "inflation", "jerome powell", "federal reserve", "suku bunga",
+            "tarif", "war", "escalation", "rate hike", "rate cut"
+        ]
+        # Excluded phrases to avoid false positive triggers on non-geopolitical "wars" (e.g. Amazon cloud spend war)
+        self.ignored_news_phrases = [
+            "trade war", "price war", "bidding war", "streaming war", 
+            "browser war", "chip war", "cloud war", "spend war",
+            "patent war", "marketing war", "price wars", "bidding wars",
+            "tariff war", "tech war", "cold war"
         ]
 
     def scan_breaking_news(self) -> list:
@@ -57,7 +67,14 @@ class NewsScanner:
                 matched_keywords = []
                 for kw in self.high_impact_keywords:
                     if re.search(r'\b' + re.escape(kw) + r'\b', title_text.lower()):
-                        matched_keywords.append(kw)
+                        # Avoid false positives for tech/commercial "wars"
+                        is_ignored = False
+                        for ignore_phr in self.ignored_news_phrases:
+                            if ignore_phr in title_text.lower():
+                                is_ignored = True
+                                break
+                        if not is_ignored:
+                            matched_keywords.append(kw)
                         
                 if matched_keywords:
                     impact_news.append({
